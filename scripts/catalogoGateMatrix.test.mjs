@@ -101,3 +101,30 @@ test('GET /api/simulador usa CLAVES_CATALOGO_CONSULTOR para strip', () => {
   assert.ok(src.includes('puedeUsarEditorCarta'), 'editor_carta gate')
   assert.ok(src.includes('CLAVES_CATALOGO_CONSULTOR'), 'usa la lista canónica de claves')
 })
+
+// GET /api/public/restaurante/[slug]/borrador: valida token firmado y
+// nunca sirve borrador sin token (401) o con token inválido (403). El
+// contrato de firma vive en cartaPruebaToken.js y está cubierto por
+// scripts/cartaBorradorToken.test.mjs (6 tests de matriz de token).
+test('/borrador exige token y lo valida con validarTokenBorradorCarta', () => {
+  const src = leer('app/api/public/restaurante/[slug]/borrador/route.js')
+  assert.ok(src.includes('validarTokenBorradorCarta'), 'debe validar token firmado HMAC')
+  assert.ok(/status:\s*401/.test(src), 'sin token → 401')
+  assert.ok(/status:\s*403/.test(src), 'token inválido → 403')
+  // El borrador no se bloquea por carta_publica_activa: el guard es el
+  // token firmado. Comprobamos que no hay condicional de bloqueo sobre
+  // esa bandera (la columna sí viaja en el shape como campo pasivo).
+  assert.ok(
+    !/if\s*\([^)]*carta_publica_activa[^)]*\)[^{]*\{\s*return[^}]*status:\s*(404|403)/s.test(src),
+    'no debe existir un return 404/403 condicional por carta_publica_activa'
+  )
+})
+
+// POST /api/simulador/imprimir-borrador: emite el token con editor_carta
+// (no catalogo_consultor), para que planes pro/bodega/sumiller puedan
+// abrir "Carta imprimible".
+test('/api/simulador/imprimir-borrador exige editor_carta y firma token', () => {
+  const src = leer('app/api/simulador/imprimir-borrador/route.js')
+  assert.ok(src.includes('puedeUsarEditorCarta'), 'emisor del token: gate editor_carta')
+  assert.ok(src.includes('crearTokenBorradorCarta'), 'firma con el helper canónico')
+})

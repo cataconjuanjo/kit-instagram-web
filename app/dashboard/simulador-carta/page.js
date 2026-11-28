@@ -1073,7 +1073,7 @@ export default function SimuladorCarta() {
   if (loading) return <LoadingState title="Preparando el simulador…" />
 
   return (
-    <FeatureGate restaurante={restaurante} feature="catalogo_consultor" title="Simulador de carta">
+    <FeatureGate restaurante={restaurante} feature="editor_carta" title="Simulador de carta">
       <ModuleShell
         restaurante={restaurante}
         eyebrow="Carta pública"
