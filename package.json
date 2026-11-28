@@ -46,6 +46,8 @@
     "test:catalogo-gate": "node --test scripts/catalogoGateMatrix.test.mjs",
     "test:catalogo-helper": "node --test scripts/requireCatalogoConsultor.test.mjs",
     "test:simulador-page-gate": "node --test scripts/simuladorCartaPageGate.test.mjs",
+    "test:carta-pdf-datos": "node --test scripts/cartaPdfDatosShape.test.mjs",
+    "test:carta-pdf-patch-matrix": "node --test scripts/cartaPdfConfigPatchPlanMatrix.test.mjs",
     "verify:carta-pdf-header": "node scripts/verify-carta-pdf-header.mjs",
     "verify:carta-pdf-live": "node scripts/verify-carta-pdf-live.mjs"
   },

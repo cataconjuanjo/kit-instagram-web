@@ -380,6 +380,7 @@ export default function DashboardLayout({ children }) {
             { href: '/dashboard/platos', label: 'Platos', hint: 'Pistas para maridar', stat: platoCount || null },
             { href: '/dashboard/carta', label: 'Destacados', hint: 'Sugerencias de la casa' },
             { href: '/dashboard/simulador-carta', label: 'Simulador', hint: 'Borrador de tu futura carta', feature: 'editor_carta' },
+            { href: '/dashboard/carta-pdf', label: 'Diseño de carta PDF', hint: 'Colores, logos, QR, densidad', feature: 'editor_carta' },
           ],
     },
     {

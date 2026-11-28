@@ -1,0 +1,19 @@
+-- Backup previo a aplicar add_simulador_publicar_lock.up.sql.
+--
+-- CREATE TABLE IF NOT EXISTS: no hay tabla previa. Nada que respaldar.
+-- Si antes de aplicar en prod existiese ya la tabla (p.ej. porque alguien
+-- la creó manualmente), hacer un pg_dump de la tabla:
+--
+--   pg_dump -h <host> -U postgres -d postgres \
+--     --table=public.simulador_publicar_locks \
+--     --data-only --column-inserts \
+--     > supabase/backup_privado/simulador_publicar_locks_$(date +%Y%m%dT%H%M%S).sql
+--
+-- Las funciones claim_publicar_lock y release_publicar_lock usan
+-- CREATE OR REPLACE, así que sobrescriben cualquier versión previa.
+-- Si existen versiones previas que debas conservar:
+--
+--   SELECT pg_get_functiondef(oid)
+--     FROM pg_proc
+--    WHERE proname IN ('claim_publicar_lock','release_publicar_lock')
+--      AND pronamespace = 'public'::regnamespace;
