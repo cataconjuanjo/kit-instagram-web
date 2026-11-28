@@ -1181,6 +1181,14 @@ export default function SimuladorCarta() {
               {generandoBorradorPdf ? 'Preparando…' : 'Carta imprimible'}
             </button>
 
+            <Link
+              href="/dashboard/carta-pdf"
+              className={simStyles.accionBtn}
+              title="Edita colores, tipografías, logos, QR y densidad de la carta PDF"
+            >
+              Editar diseño
+            </Link>
+
             <button
               type="button"
               className={styles.primary}

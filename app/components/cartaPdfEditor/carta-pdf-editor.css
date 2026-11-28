@@ -1,15 +1,12 @@
 /* ─────────────────────────────────────────────────────────────────────
- * Carta PDF — SHELL ADMIN
+ * Carta PDF — SHELL del editor (compartido admin + cliente)
  *
- * Este archivo contiene SÓLO el chrome de edición del panel admin
- * (sidebar con controles, status toast). La hoja A4 en sí vive en
- * app/components/cartaImprimible/carta-imprimible.css y la importa
- * tanto esta página como la ruta pública /imprimir/carta-pdf/[slug].
+ * Se importa desde:
+ *   - /admin/carta-pdf/[slug] (vista del consultor)
+ *   - /dashboard/carta-pdf    (vista del dueño del restaurante)
  *
- * En impresión desde el admin no se usa (el botón "Descargar PDF" abre
- * /imprimir en pestaña nueva, que está SIN este shell). Las reglas de
- * @media print en carta-imprimible.css ya ocultan el shell por si acaso
- * el usuario pulsa Ctrl+P sobre la propia página de admin.
+ * La hoja A4 vive en app/components/cartaImprimible/carta-imprimible.css
+ * y la importa /imprimir/carta-pdf/[slug].
  * ───────────────────────────────────────────────────────────────────── */
 
 .cpdf-shell {
@@ -193,3 +190,13 @@
   cursor: pointer;
 }
 .cpdf-logo-actions button:disabled { opacity: 0.4; cursor: not-allowed; }
+
+/* Enlace de vuelta (p.ej. "Volver al simulador") sobre el shell admin */
+.cpdf-shell__back {
+  display: inline-block;
+  margin-bottom: 12px;
+  font-size: 12px;
+  color: #666;
+  text-decoration: none;
+}
+.cpdf-shell__back:hover { color: #111; text-decoration: underline; }

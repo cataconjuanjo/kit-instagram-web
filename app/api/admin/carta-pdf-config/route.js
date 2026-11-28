@@ -26,6 +26,7 @@ import { createClient } from '@supabase/supabase-js'
 import { supabaseAdmin } from '../../../lib/supabaseAdmin'
 import { getAdminEmail } from '../../_lib/isConsultor'
 import { normalizarOpcionesCartaPdf } from '../../../lib/cartaPdfUtils'
+import { puedeUsarEditorCarta } from '../../../lib/plans'
 
 const TIPOGRAFIAS_VALIDAS = new Set(['serif', 'sans', 'condensed', 'display', 'garamond', 'mono'])
 const COLUMNAS_NUEVAS = new Set([
@@ -98,13 +99,22 @@ export async function PATCH(req) {
 
   const esAdmin = email === getAdminEmail()
   if (!esAdmin) {
+    // Owner: validamos propiedad + plan en una sola consulta. Si el plan
+    // no incluye editor_carta devolvemos 403 explícito con código para
+    // que la UI muestre un mensaje claro.
     const { data: duenio } = await supabaseAdmin
       .from('restaurantes')
-      .select('id')
+      .select('id, plan, subscription_status')
       .eq('id', restauranteId)
       .eq('email', email)
       .maybeSingle()
     if (!duenio) return Response.json({ error: 'No autorizado.' }, { status: 403 })
+    if (!puedeUsarEditorCarta(duenio)) {
+      return Response.json(
+        { error: 'Tu plan no incluye el editor de carta imprimible.', code: 'PLAN_SIN_EDITOR_CARTA' },
+        { status: 403 }
+      )
+    }
   }
 
   // Construir update con solo los campos presentes y válidos
