@@ -164,7 +164,47 @@ export async function PATCH(req) {
       // conviene no persistir ningún valor distinto en DB.
       const sinCredito = { ...raw }
       delete sinCredito.credito
-      update.carta_pdf_opciones = normalizarOpcionesCartaPdf(sinCredito)
+      const normalizada = normalizarOpcionesCartaPdf(sinCredito)
+
+      // F2 orden manual: los vino_id de secciones_manual deben pertenecer
+      // al restaurante que estamos actualizando. Esto cierra la fuga de
+      // referenciar vinos de otros locales desde el jsonb. Ids que no
+      // coincidan con ningún vino del restaurante NI con ninguna línea
+      // del borrador del simulador se descartan (dejando la sección
+      // vacía o sin ese vino).
+      if (normalizada.secciones_manual.length > 0) {
+        // Ids presentes en las secciones_manual recibidas:
+        const idsRecibidos = new Set()
+        for (const sec of normalizada.secciones_manual) {
+          for (const vid of sec.vinos) idsRecibidos.add(vid)
+        }
+        // Consultamos en paralelo: vinos del restaurante + líneas del
+        // borrador del simulador (ambos ids son válidos; el borrador
+        // puede tener `carta_simulacion.id` para líneas 'nuevo').
+        const [vinosRes, borradorRes] = await Promise.all([
+          supabaseAdmin
+            .from('vinos')
+            .select('id')
+            .eq('restaurante_id', restauranteId),
+          supabaseAdmin
+            .from('carta_simulacion')
+            .select('id')
+            .eq('restaurante_id', restauranteId)
+            .catch(() => ({ data: [], error: null })),  // tolerante
+        ])
+        const idsValidos = new Set()
+        for (const v of (vinosRes.data || [])) idsValidos.add(v.id)
+        for (const l of (borradorRes.data || [])) idsValidos.add(l.id)
+        // Filtra cada sección manteniendo el orden y eliminando ids ajenos
+        // o inexistentes. Secciones que queden vacías se CONSERVAN (el
+        // user puede querer mantener una sección vacía preparada; el
+        // render decide si imprimirla).
+        normalizada.secciones_manual = normalizada.secciones_manual.map(sec => ({
+          ...sec,
+          vinos: sec.vinos.filter(vid => idsValidos.has(vid)),
+        }))
+      }
+      update.carta_pdf_opciones = normalizada
     }
   }
 

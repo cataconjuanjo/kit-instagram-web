@@ -238,11 +238,15 @@ test('compat: normalizar({}) tiene las claves esperadas (snapshot)', () => {
     'fuente_titulo',
     'logos',
     'nota_euros',
+    'ocultar_sin_asignar',
+    'orden_modo',
     'orden_secundario',
     'orden_vinos',
+    'otros_vinos_titulo',
     'plantilla',
     'precio_formato',
     'qr',
+    'secciones_manual',
     'subtitulos_region',
   ])
   assert.equal(r.plantilla, null)

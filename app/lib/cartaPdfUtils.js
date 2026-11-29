@@ -262,6 +262,94 @@ export const ORDEN_VINOS = new Set(['alfabetico', 'region', 'precio_asc', 'uva',
 export const ORDEN_SECUNDARIO = new Set(['precio_asc', 'alfabetico'])
 export const PRECIO_FORMATOS = new Set(['con_euro', 'sin_euro'])
 export const DENSIDADES = new Set(['auto', 'normal', 'compacto', 'compacto-extra'])
+export const ORDEN_MODOS = new Set(['automatico', 'manual'])
+
+// Límites server-side para secciones_manual. Garantizan que el jsonb no
+// crezca sin control y que el render no se vaya de madre.
+export const LIMITE_SECCIONES_MANUAL = 30
+export const LIMITE_VINOS_POR_SECCION = 300
+export const LIMITE_TITULO_SECCION = 60
+export const TITULO_OTROS_VINOS_DEFAULT = 'Otros vinos'
+
+// Regex permisiva para id de vino (uuid v4 o id libre con guiones/alfanumérico).
+// En el borrador del simulador el id puede ser el UUID de `vinos` (vino_id)
+// o el UUID de `carta_simulacion.id` (para líneas 'nuevo' aún no publicadas).
+// Para no rechazar el borrador en el PATCH aceptamos ambos; la validación
+// de pertenencia al restaurante se hace en server-side (ver PATCH).
+const RE_ID_VINO = /^[a-zA-Z0-9][a-zA-Z0-9_-]{0,80}$/
+
+// id corto estable para una sección. El editor lo genera al crear y lo
+// persistimos entre guardados. Si llega algo raro, lo regeneramos.
+function generarIdSeccion(prefijo = 'sec') {
+  // crypto.randomUUID puede no estar disponible en versiones antiguas
+  // de Node (tests). Falla silencioso a Math.random.
+  try {
+    if (typeof globalThis !== 'undefined' && globalThis.crypto && globalThis.crypto.randomUUID) {
+      return `${prefijo}-${globalThis.crypto.randomUUID().slice(0, 8)}`
+    }
+  } catch {}
+  return `${prefijo}-${Math.random().toString(36).slice(2, 10)}`
+}
+const RE_ID_SECCION = /^[a-zA-Z0-9][a-zA-Z0-9_-]{0,60}$/
+
+/**
+ * Normaliza secciones_manual (array de { id, titulo, vinos[] }).
+ *
+ * Reglas:
+ *   - Entrada no-array → [].
+ *   - Máx 30 secciones (recorta las extra).
+ *   - Cada sección: id válido o regenerado; titulo trim + colapsa espacios,
+ *     máx 60 chars; vinos array de ids válidos (máx 300 por sección).
+ *   - Un mismo vino_id solo puede estar en UNA sección: si aparece en
+ *     varias, gana la primera y se descarta de las demás (las "secciones
+ *     duplicadas" quedan sin ese vino, no se fusionan).
+ *   - Ids de sección duplicados → el segundo se regenera para evitar
+ *     colisión en claves de React.
+ *   - Sección vacía se conserva en el storage (el usuario puede querer
+ *     tener una sección preparada aún vacía); el render decide si la
+ *     imprime (brief: sección vacía NO se imprime).
+ *
+ * @returns {Array<{id:string, titulo:string, vinos:string[]}>}
+ */
+export function normalizarSeccionesManual(raw) {
+  if (!Array.isArray(raw)) return []
+  const vistos = new Set() // ids de vino ya asignados a una sección
+  const idsSecciones = new Set()
+  const resultado = []
+  for (const sec of raw) {
+    if (resultado.length >= LIMITE_SECCIONES_MANUAL) break
+    if (!sec || typeof sec !== 'object') continue
+    // id: regenera si falta o choca con otro
+    let id = typeof sec.id === 'string' && RE_ID_SECCION.test(sec.id) ? sec.id : generarIdSeccion()
+    if (idsSecciones.has(id)) id = generarIdSeccion()
+    idsSecciones.add(id)
+    // titulo: trim + colapsa + corta. No permite HTML (se renderiza como
+    // texto: React escapa por defecto). Si llega vacío, "Sin título".
+    const tituloRaw = typeof sec.titulo === 'string' ? sec.titulo : ''
+    const titulo = tituloRaw.replace(/\s+/g, ' ').trim().slice(0, LIMITE_TITULO_SECCION) || 'Sin título'
+    // vinos: filtra ids con formato correcto, deduplica contra todos los
+    // vinos ya asignados en secciones anteriores, corta a 300.
+    const vinosRaw = Array.isArray(sec.vinos) ? sec.vinos : []
+    const vinos = []
+    for (const vid of vinosRaw) {
+      if (vinos.length >= LIMITE_VINOS_POR_SECCION) break
+      if (typeof vid !== 'string') continue
+      const v = vid.trim()
+      if (!RE_ID_VINO.test(v)) continue
+      if (vistos.has(v)) continue // ya asignado en sección previa → descartar
+      vistos.add(v)
+      vinos.push(v)
+    }
+    resultado.push({ id, titulo, vinos })
+  }
+  return resultado
+}
+
+/**
+ * Helper exportado (también se usa en tests y en el editor cuando el
+ * usuario pulsa "Crear secciones desde el orden actual").
+ */
+export { generarIdSeccion as _generarIdSeccion }
 
 /**
  * Devuelve el objeto de opciones v2 con TODOS los campos rellenados con
@@ -411,7 +499,87 @@ export function normalizarOpcionesCartaPdf(raw) {
     precio_formato: enumConDefault(r.precio_formato, PRECIO_FORMATOS, 'con_euro'),
     nota_euros: boolDefault(r.nota_euros, true),
     densidad_forzada: enumConDefault(r.densidad_forzada, DENSIDADES, 'auto'),
+    // Orden manual F2: defaults son 'automatico' + [] (render idéntico
+    // a la carta actual, regla de oro para restaurantes existentes).
+    orden_modo: enumConDefault(r.orden_modo, ORDEN_MODOS, 'automatico'),
+    secciones_manual: normalizarSeccionesManual(r.secciones_manual),
+    // Título de la sección "Otros vinos" (vinos no asignados en modo
+    // manual). Default 'Otros vinos'; el user puede renombrarlo.
+    otros_vinos_titulo: typeof r.otros_vinos_titulo === 'string'
+      ? r.otros_vinos_titulo.replace(/\s+/g, ' ').trim().slice(0, LIMITE_TITULO_SECCION) || TITULO_OTROS_VINOS_DEFAULT
+      : TITULO_OTROS_VINOS_DEFAULT,
+    // Ocultar vinos sin asignar en modo manual. Default false (no
+    // ocultamos: ningún vino desaparece sin decisión explícita).
+    ocultar_sin_asignar: boolDefault(r.ocultar_sin_asignar, false),
   }
+}
+
+/**
+ * Construye `secciones_manual` a partir del agrupado automático actual.
+ * Lo usa el editor cuando el usuario pulsa "Crear secciones desde el
+ * orden actual" para precargar el estado inicial del modo manual (una
+ * sección por tipo de vino, vinos en el orden ya resuelto).
+ *
+ * @param {Array<{tipo:string,label:string,vinos:Array<{id:string}>}>} seccionesAgrupadas
+ *        Shape que devuelve agruparVinosPorSeccion().
+ * @returns {Array<{id:string,titulo:string,vinos:string[]}>}
+ */
+export function construirSeccionesManualDesdeAutomatico(seccionesAgrupadas) {
+  if (!Array.isArray(seccionesAgrupadas)) return []
+  const asignados = new Set()
+  const secciones = []
+  for (const sec of seccionesAgrupadas) {
+    if (!sec || typeof sec !== 'object') continue
+    if (secciones.length >= LIMITE_SECCIONES_MANUAL) break
+    const titulo = String(sec.label || sec.tipo || 'Sección')
+      .replace(/\s+/g, ' ').trim().slice(0, LIMITE_TITULO_SECCION) || 'Sección'
+    const vinos = []
+    for (const v of (sec.vinos || [])) {
+      if (vinos.length >= LIMITE_VINOS_POR_SECCION) break
+      const vid = typeof v?.id === 'string' ? v.id.trim() : ''
+      if (!RE_ID_VINO.test(vid)) continue
+      if (asignados.has(vid)) continue
+      asignados.add(vid)
+      vinos.push(vid)
+    }
+    secciones.push({ id: generarIdSeccion(sec.tipo || 'sec'), titulo, vinos })
+  }
+  return secciones
+}
+
+/**
+ * Separa un conjunto de vinos en:
+ *   - secciones manuales con sus vinos resueltos a objetos
+ *   - vinosSinAsignar: todos los vinos del restaurante que no estén en
+ *     ninguna sección manual (para la sección "Otros vinos" al final)
+ *   - idsHuerfanos: ids presentes en secciones_manual que NO existen en
+ *     la lista de vinos (vinos borrados o no visibles — los ignoramos)
+ *
+ * @param {Array<object>} vinos  Catálogo visible (de /api/public?carta=1
+ *                                o /borrador o /api/carta-pdf/[slug]/datos).
+ * @param {Array<{id:string,titulo:string,vinos:string[]}>} seccionesManual
+ */
+export function resolverSeccionesManual(vinos, seccionesManual) {
+  const porId = new Map()
+  for (const v of (vinos || [])) {
+    if (v && typeof v.id === 'string') porId.set(v.id, v)
+  }
+  const usados = new Set()
+  const idsHuerfanos = []
+  const secciones = []
+  for (const sec of (seccionesManual || [])) {
+    const listos = []
+    for (const vid of sec.vinos) {
+      const v = porId.get(vid)
+      if (!v) { idsHuerfanos.push(vid); continue }
+      if (usados.has(vid)) continue  // defensa en profundidad
+      usados.add(vid)
+      listos.push(v)
+    }
+    secciones.push({ id: sec.id, titulo: sec.titulo, vinos: listos })
+  }
+  const vinosSinAsignar = (vinos || []).filter(v => v && !usados.has(v.id))
+  return { secciones, vinosSinAsignar, idsHuerfanos }
 }
 
 // ── Orden editorial por regiones ────────────────────────────────────────

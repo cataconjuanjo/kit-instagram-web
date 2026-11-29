@@ -124,7 +124,64 @@ const PALETAS = [
     opciones: { ...OPCIONES_CONFIG_COMPLETA, copa_modo: 'junto' },
     flexible: true,
   },
+  // ── F2 — Orden manual con secciones propias sobre Casa Marisma ─────
+  // (a) manual-por-tipo: una sección por cada tipo de vino. La
+  //     paginación debe salir igual que defaults (2 páginas) porque
+  //     los vinos son los mismos, solo cambia la agrupación.
+  {
+    nombre: 'manual-por-tipo', slug: 'casa-marisma',
+    ordenManual: { modo: 'por-tipo' },
+  },
+  // (b) manual-parcial: pocos vinos asignados a secciones, el resto
+  //     cae en "Otros vinos" al final (bloque visible).
+  {
+    nombre: 'manual-parcial', slug: 'casa-marisma',
+    ordenManual: { modo: 'parcial', asignar: 10, otrosVinosTitulo: 'Resto de la bodega' },
+  },
+  // (c) manual-oculta-resto: igual que (b) pero con ocultar_sin_asignar.
+  //     Solo deben imprimirse los 10 primeros vinos.
+  {
+    nombre: 'manual-oculta-resto', slug: 'casa-marisma',
+    ordenManual: { modo: 'parcial', asignar: 10, ocultarSinAsignar: true },
+  },
 ]
+
+/**
+ * Construye secciones_manual dinámicamente a partir de los vinos
+ * interceptados. Se usa SOLO en el verificador para no depender de
+ * ids reales en los pases.
+ */
+function construirSeccionesManualParaPrueba(vinos, cfg) {
+  if (!cfg) return []
+  if (cfg.modo === 'por-tipo') {
+    // Una sección por tipo (tinto, blanco, rosado…) con todos los vinos
+    // de ese tipo. Mantiene el orden original para no inducir cambios
+    // de paginación respecto al automático.
+    const porTipo = new Map()
+    for (const v of vinos) {
+      const t = String(v?.tipo || 'otros').toLowerCase()
+      if (!porTipo.has(t)) porTipo.set(t, [])
+      porTipo.get(t).push(v.id)
+    }
+    const labels = { tinto: 'Nuestros tintos', blanco: 'Blancos de autor', rosado: 'Rosados', espumoso: 'Espumosos', generoso: 'Generosos', dulce: 'Dulces', naranja: 'Naranjas', otros: 'Otros' }
+    return [...porTipo.entries()].map(([tipo, ids], i) => ({
+      id: `sec-${tipo}-${i}`,
+      titulo: labels[tipo] || tipo,
+      vinos: ids,
+    }))
+  }
+  if (cfg.modo === 'parcial') {
+    // Asigna solo los primeros `asignar` vinos a 2 secciones; el resto
+    // quedará sin asignar.
+    const asignar = Math.min(cfg.asignar || 5, vinos.length)
+    const mitad = Math.ceil(asignar / 2)
+    return [
+      { id: 'sec-destacados', titulo: 'Destacados del sumiller', vinos: vinos.slice(0, mitad).map(v => v.id) },
+      { id: 'sec-novedades', titulo: 'Novedades del mes', vinos: vinos.slice(mitad, asignar).map(v => v.id) },
+    ]
+  }
+  return []
+}
 
 async function esperarUrl(url, timeoutMs = 180_000) {
   const start = Date.now()
@@ -339,7 +396,7 @@ async function ejecutarPase(browser, paleta) {
   //   (b) clonar los vinos hasta `clonarVinosHasta` (simula una carta
   //       grande tipo Lo de Carmen sin cargar 80 vinos reales).
   // El componente recibe la respuesta modificada y renderiza normal.
-  if (paleta.color_fondo || paleta.clonarVinosHasta || paleta.opciones || paleta.forzarOpcionesVacias) {
+  if (paleta.color_fondo || paleta.clonarVinosHasta || paleta.opciones || paleta.forzarOpcionesVacias || paleta.ordenManual) {
     await page.route('**/api/public/restaurante/**', async route => {
       const response = await route.fetch()
       let body
@@ -370,6 +427,19 @@ async function ejecutarPase(browser, paleta) {
           })
           k++
         }
+      }
+      // F2: construir secciones_manual dinámicamente a partir de los
+      // vinos reales del restaurante interceptado. Se hace aquí porque
+      // en el fichero de pases no tenemos los ids reales a mano.
+      if (paleta.ordenManual && Array.isArray(body?.vinos)) {
+        body.restaurante.carta_pdf_opciones = {
+          ...(body.restaurante.carta_pdf_opciones || {}),
+          orden_modo: 'manual',
+          secciones_manual: construirSeccionesManualParaPrueba(body.vinos, paleta.ordenManual),
+          otros_vinos_titulo: paleta.ordenManual.otrosVinosTitulo || 'Otros vinos',
+          ocultar_sin_asignar: !!paleta.ordenManual.ocultarSinAsignar,
+        }
+        body.restaurante.carta_publica_activa = true
       }
       await route.fulfill({
         status: 200,
@@ -811,6 +881,38 @@ async function ejecutarPase(browser, paleta) {
   }
   console.log(`· Familias de fuente embebidas: ${fuentesEmbebidas.length}`)
 
+  // r16: orden manual — los títulos de secciones y el bloque "Otros"
+  // aparecen (o no) en el PDF según la configuración de la paleta.
+  // Nota: el CSS `.cpdf-section__title` usa `text-transform: uppercase`
+  // y `letter-spacing: 0.18em`, lo que hace que pdfjs extraiga el texto
+  // letra-por-letra con espacios entre ellas. Normalizamos quitando
+  // TODOS los espacios y comparando en mayúsculas sin acentos.
+  function normalizarParaBuscar(s) {
+    return String(s || '')
+      .toUpperCase()
+      .normalize('NFD').replace(/[̀-ͯ]/g, '')
+      .replace(/\s+/g, '')
+  }
+  let r16 = true
+  if (paleta.ordenManual) {
+    const textoCompleto = normalizarParaBuscar(resultados.map(r => r.texto).join(' '))
+    const titulosEsperados = []
+    if (paleta.ordenManual.modo === 'por-tipo') {
+      titulosEsperados.push('Nuestros tintos')
+    } else if (paleta.ordenManual.modo === 'parcial') {
+      titulosEsperados.push('Destacados del sumiller')
+    }
+    const otrosTitulo = paleta.ordenManual.otrosVinosTitulo || 'Otros vinos'
+    const presentes = titulosEsperados.filter(t => textoCompleto.includes(normalizarParaBuscar(t)))
+    const otrosPresente = textoCompleto.includes(normalizarParaBuscar(otrosTitulo))
+    const otrosEsperado = paleta.ordenManual.modo === 'parcial' && !paleta.ordenManual.ocultarSinAsignar
+    const otrosOk = otrosEsperado === otrosPresente
+    r16 = presentes.length === titulosEsperados.length && otrosOk
+    console.log(r16
+      ? `✅ Orden manual: títulos encontrados (${presentes.join(', ')})${otrosEsperado ? ' + "'+otrosTitulo+'" presente' : (paleta.ordenManual.ocultarSinAsignar ? ' + sin asignar OCULTO (correcto)' : '')}`
+      : `❌ Orden manual: faltan títulos o bloque Otros incorrecto (esperados=${titulosEsperados.join(', ')} otros_esperado=${otrosEsperado} otros_presente=${otrosPresente})`)
+  }
+
   const fallos = []
   if (!r1Efectivo) fallos.push(paleta.flexible ? 'r1-paginas(>4)' : 'r1-paginas')
   if (!r2) fallos.push('r2-cabecera')
@@ -827,6 +929,7 @@ async function ejecutarPase(browser, paleta) {
   if (!r13) fallos.push('r13-credito-fuera-de-zona')
   if (!r14) fallos.push('r14-qr-texto-multilinea')
   if (!r15) fallos.push('r15-contraste-cabecera-seccion')
+  if (!r16) fallos.push('r16-orden-manual-titulos')
 
   if (!r4) {
     const paginasConFallo = resultados.filter(r => !r.bordes.ok)

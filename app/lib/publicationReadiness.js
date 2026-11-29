@@ -80,6 +80,57 @@ export function avisosCalidadCarta(vinos = [], opciones = null, margen_objetivo 
     avisos.push({ codigo: 'qr_inactivo', nivel: 'info', texto: 'El QR está desactivado en la carta PDF. No podrás medir escaneos.' })
   }
 
+  // ── Modo manual F2: avisos específicos del orden manual ─────────────
+  if (opciones && opciones.orden_modo === 'manual') {
+    const secciones = Array.isArray(opciones.secciones_manual) ? opciones.secciones_manual : []
+
+    // Vinos sin asignar: aquellos que no están en ninguna sección manual.
+    if (activos.length > 0) {
+      const asignados = new Set()
+      for (const sec of secciones) {
+        for (const vid of (sec.vinos || [])) asignados.add(vid)
+      }
+      const sinAsignar = activos.filter(v => !asignados.has(v?.id)).length
+      if (sinAsignar > 0) {
+        const texto = opciones.ocultar_sin_asignar
+          ? `${sinAsignar} vino${sinAsignar > 1 ? 's' : ''} sin asignar — NO aparecen en la carta ("Ocultar sin asignar" activo).`
+          : `${sinAsignar} vino${sinAsignar > 1 ? 's' : ''} sin asignar. Aparecerán en "Otros vinos" al final.`
+        avisos.push({
+          codigo: 'manual_sin_asignar',
+          nivel: opciones.ocultar_sin_asignar ? 'aviso' : 'info',
+          texto,
+        })
+      }
+    }
+
+    // Secciones vacías: el user puede querer mantenerlas, pero mejor que
+    // sepa que no se imprimen.
+    const vacias = secciones.filter(s => !Array.isArray(s?.vinos) || s.vinos.length === 0).length
+    if (vacias > 0) {
+      avisos.push({
+        codigo: 'manual_secciones_vacias',
+        nivel: 'info',
+        texto: `${vacias} sección${vacias > 1 ? 'es' : ''} sin vinos — no se imprimen hasta que añadas alguno.`,
+      })
+    }
+
+    // Nombres de sección duplicados (comparación case-insensitive tras trim).
+    const nombres = new Map()
+    for (const s of secciones) {
+      const key = String(s?.titulo || '').toLowerCase().trim()
+      if (!key) continue
+      nombres.set(key, (nombres.get(key) || 0) + 1)
+    }
+    const duplicados = [...nombres.entries()].filter(([, n]) => n > 1).map(([k]) => k)
+    if (duplicados.length > 0) {
+      avisos.push({
+        codigo: 'manual_titulos_duplicados',
+        nivel: 'aviso',
+        texto: `Nombres de sección repetidos: ${duplicados.slice(0, 3).join(', ')}${duplicados.length > 3 ? '…' : ''}. Revisa para no confundir al lector.`,
+      })
+    }
+  }
+
   return avisos
 }
 
