@@ -16,6 +16,8 @@
 
 import { ordenTiposVino, etiquetasTipoVino } from './winePresentation.js'
 import { t } from '../components/cartaImprimible/i18n/index.js'
+import { CATALOGO_PLANTILLAS_ID, esIdLegacyMapeable } from './cartaPdfPlantillas.js'
+import { normalizarHex as normalizarHexColor } from './cartaPdfColor.js'
 
 const PLURALES = etiquetasTipoVino().plural
 
@@ -364,7 +366,35 @@ export function normalizarOpcionesCartaPdf(raw) {
     color_auto: boolDefault(qrRaw.color_auto, true),
   }
 
+  // ── plantilla + overrides de paleta ──────────────────────────────
+  // `plantilla` por defecto es null (modo legacy = render idéntico a v1).
+  // Solo se activa si el raw trae un id válido del catálogo. Cualquier
+  // valor inválido → null. El resolver `resolverTemaCarta()` interpreta
+  // null como "respeta restaurantes.color_acento + fuentes default".
+  //
+  // Migración F1.1: ids del catálogo anterior (minimal/editorial/
+  // mediterranea/moderna-v1) se mapean a 'personalizada' para no
+  // perder la selección. Los overrides (fuentes/acento/texto_secundario)
+  // que el restaurante tuviera guardados se preservan tal cual.
+  let plantilla = null
+  if (typeof r.plantilla === 'string') {
+    const id = r.plantilla.toLowerCase()
+    if (CATALOGO_PLANTILLAS_ID.has(id)) {
+      plantilla = id
+    } else if (esIdLegacyMapeable(id)) {
+      plantilla = 'personalizada'
+    }
+  }
+
+  // Overrides de color: null si no definidos o inválidos. Se almacena
+  // en #RRGGBB minúsculas. `null` significa "usa el valor de la plantilla".
+  const color_acento = normalizarHexColor(r.color_acento)
+  const color_texto_secundario = normalizarHexColor(r.color_texto_secundario)
+
   return {
+    plantilla,
+    color_acento,
+    color_texto_secundario,
     fuente_titulo: fuenteValida(r.fuente_titulo, 'actual'),
     fuente_cuerpo: fuenteValida(r.fuente_cuerpo, 'actual'),
     logos,

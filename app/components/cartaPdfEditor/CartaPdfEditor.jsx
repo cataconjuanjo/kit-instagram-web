@@ -21,7 +21,7 @@
  *     intento de desactivarlo. Es contraprestación del servicio.
  */
 
-import { useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { supabase } from '../../supabase'
 import { CartaImprimible } from '../cartaImprimible/CartaImprimible'
 import { CATALOGO_FUENTES, classNameTodasLasVariables } from '../cartaImprimible/fonts.js'
@@ -33,6 +33,21 @@ import {
   CATALOGO_POSICIONES_LOGO,
   CATALOGO_POSICIONES_QR,
 } from '../../lib/cartaPdfUtils'
+import {
+  CATALOGO_PLANTILLAS,
+  obtenerPlantilla,
+  detectarPlantillaImplicita,
+} from '../../lib/cartaPdfPlantillas.js'
+import {
+  contrasteConBlanco,
+  contrasteEntre,
+  UMBRAL_CONTRASTE_ACENTO,
+  validarHex,
+  normalizarHex as normalizarHexColor,
+} from '../../lib/cartaPdfColor.js'
+import { stackFuente } from '../cartaImprimible/fonts.js'
+import { resolverTemaCarta } from '../../lib/cartaPdfTema.js'
+import { extraerPaletaDeLogo } from '../../lib/paletaLogo.js'
 import '../cartaImprimible/carta-imprimible.css'
 import './carta-pdf-editor.css'
 
@@ -71,6 +86,14 @@ export function CartaPdfEditor({ slug, volverA = null }) {
   const [form, setForm] = useState(DEFAULTS)
   const [opciones, setOpciones] = useState(() => normalizarOpcionesCartaPdf({}))
   const [guardado, setGuardado] = useState({ form: DEFAULTS, opciones: normalizarOpcionesCartaPdf({}) })
+
+  // Estado local de la paleta extraída del logo (no se persiste).
+  const [paletaLogo, setPaletaLogo] = useState(null)
+  const [extrayendoPaleta, setExtrayendoPaleta] = useState(false)
+  const [paletaError, setPaletaError] = useState('')
+  // Input hex manual (cadena cruda; la convertimos a opciones.color_acento
+  // solo cuando pasa validarHex).
+  const [acentoHexInput, setAcentoHexInput] = useState('')
 
   // ── Carga inicial vía API (owner o admin + editor_carta) ──────────────
   useEffect(() => {
@@ -112,6 +135,12 @@ export function CartaPdfEditor({ slug, volverA = null }) {
         }
         setOpciones(op)
         setGuardado({ form: formInicial, opciones: op })
+        // Prellenar el input hex con el acento efectivo: override del
+        // usuario > preset > columna del restaurante.
+        const acentoEfectivo = op.color_acento
+          || obtenerPlantilla(op.plantilla)?.color_acento
+          || formInicial.color_acento || ''
+        setAcentoHexInput(acentoEfectivo || '')
       } catch (err) {
         if (!cancelado) setError(err?.message || 'No se pudo cargar la carta.')
       } finally {
@@ -140,6 +169,10 @@ export function CartaPdfEditor({ slug, volverA = null }) {
     return r === null || r >= 4.5
   }, [form.color_fondo, colorTexto])
 
+  // Preview: pasa el fondo/acento del FORM (restaurante columns). El
+  // resolver interno del componente decide si los usa (legacy/clasica/
+  // personalizada) o los ignora (plantilla fija). Mantener este contrato
+  // evita duplicar la lógica del resolver en el editor.
   const configPreview = useMemo(() => ({
     color_fondo: form.color_fondo,
     color_acento: form.color_acento,
@@ -151,17 +184,41 @@ export function CartaPdfEditor({ slug, volverA = null }) {
     opciones,
   }), [form, colorTexto, opciones, restaurante])
 
+  // Resolución local de la plantilla activa (para la UI: swatch en el
+  // panel, deshabilitar controles, aviso de contraste). Usa los mismos
+  // valores que verá el preview.
+  const temaPreview = useMemo(
+    () => resolverTemaCarta(opciones, {
+      restauranteAcento: form.color_acento,
+      restauranteFondo: form.color_fondo,
+    }),
+    [opciones, form.color_acento, form.color_fondo]
+  )
+
+  // Si la carta no tiene plantilla explícita, decidimos qué tarjeta
+  // de la galería marcar como activa (sin cambiar storage).
+  const plantillaImplicita = useMemo(
+    () => detectarPlantillaImplicita(opciones, { fondoRestaurante: form.color_fondo }),
+    [opciones, form.color_fondo]
+  )
+  const idActivoUI = opciones.plantilla || plantillaImplicita
+
+  // Controles de Identidad desactivados cuando la plantilla fija impone
+  // fondo/acento (papel/bodega/moderna). En clasica (legacy_proxy) y
+  // personalizada quedan habilitados. En legacy (sin plantilla) también.
+  const controlesFondoAcentoBloqueados = temaPreview.tipoPlantilla === 'fija'
+
   useEffect(() => {
     const root = document.documentElement
-    root.style.setProperty('--cpdf-bg', form.color_fondo)
-    root.style.setProperty('--cpdf-fg', colorTexto)
-    root.style.setProperty('--cpdf-accent', form.color_acento)
+    root.style.setProperty('--cpdf-bg', temaPreview.fondo)
+    root.style.setProperty('--cpdf-fg', temaPreview.colorTexto)
+    root.style.setProperty('--cpdf-accent', temaPreview.acento)
     return () => {
       root.style.removeProperty('--cpdf-bg')
       root.style.removeProperty('--cpdf-fg')
       root.style.removeProperty('--cpdf-accent')
     }
-  }, [form.color_fondo, form.color_acento, colorTexto])
+  }, [temaPreview.fondo, temaPreview.acento, temaPreview.colorTexto])
 
   // ── Mutaciones ───────────────────────────────────────────────────────
   function set(campo, valor) { setForm(prev => ({ ...prev, [campo]: valor })) }
@@ -189,6 +246,72 @@ export function CartaPdfEditor({ slug, volverA = null }) {
       ...prev,
       logos: prev.logos.map((l, idx) => idx === i ? { ...l, [campo]: valor } : l),
     }))
+  }
+
+  // ── Plantilla y paleta ──────────────────────────────────────────────
+  // Rediseño F1.1: solo 'personalizada' acepta overrides. Las fijas
+  // (papel/bodega/moderna) ignoran overrides a nivel del resolver, y
+  // 'clasica' (legacy_proxy) también. Al cambiar de plantilla:
+  //   - A 'personalizada' con overrides ya guardados: se preservan.
+  //   - A cualquier otra: borramos overrides para que el preset quede
+  //     "limpio" en DB (defensa en profundidad; el resolver los ignora
+  //     igualmente pero no queremos basura persistida).
+  function aplicarPlantilla(id) {
+    setOpciones(prev => {
+      if (id === 'personalizada') {
+        // Preservar overrides que ya tuviera la carta.
+        return { ...prev, plantilla: 'personalizada' }
+      }
+      return {
+        ...prev,
+        plantilla: id,
+        color_acento: null,
+        color_texto_secundario: null,
+        fuente_titulo: 'actual',
+        fuente_cuerpo: 'actual',
+      }
+    })
+    setAcentoHexInput('')
+    setPaletaLogo(null)
+    setPaletaError('')
+  }
+
+  function cambiarAcento(hex) {
+    // Solo permite cambios de acento en 'personalizada'. Las fijas lo
+    // ignoran; 'clasica'/legacy toman el acento de restaurantes.color_acento
+    // (que se edita en la columna, no aquí).
+    if (opciones.plantilla !== 'personalizada' && opciones.plantilla !== null) return
+    const limpio = normalizarHexColor(hex)
+    if (!limpio) return
+    setOpciones(prev => ({ ...prev, color_acento: limpio }))
+    setAcentoHexInput(limpio)
+  }
+
+  async function usarPaletaDelLogo() {
+    const url = form.logo_url || restaurante?.logo_url || ''
+    if (!url) {
+      setPaletaError('Añade primero la URL del logo del restaurante.')
+      setPaletaLogo(null)
+      return
+    }
+    setExtrayendoPaleta(true)
+    setPaletaError('')
+    try {
+      const muestras = await extraerPaletaDeLogo(url)
+      setPaletaLogo(muestras)
+    } catch (err) {
+      const msg = err?.codigo === 'canvas-tainted'
+        ? 'No se pudieron leer los colores de este logo, elige uno a mano.'
+        : err?.codigo === 'imagen-no-cargada'
+          ? 'No se pudo cargar la imagen del logo. Comprueba la URL.'
+          : err?.codigo === 'sin-muestras'
+            ? 'El logo es sólo blanco/negro/transparente; no hay color que extraer.'
+            : 'No se pudo analizar el logo. Elige el acento a mano.'
+      setPaletaError(msg)
+      setPaletaLogo(null)
+    } finally {
+      setExtrayendoPaleta(false)
+    }
   }
 
   async function guardar() {
@@ -265,18 +388,140 @@ export function CartaPdfEditor({ slug, volverA = null }) {
         </p>
 
         <details open className="cpdf-panel">
+          <summary>Plantilla y colores</summary>
+          <p className="cpdf-sub" style={{ fontSize: 11, marginBottom: 8 }}>
+            Cada plantilla fija (<em>Clásica, Papel, Bodega, Moderna</em>) es
+            un diseño completo con contraste garantizado. Si quieres cambiar
+            fondo, acento o fuentes a tu gusto, elige <em>Personalizada</em>.
+          </p>
+          <div className="cpdf-plantilla-grid">
+            {CATALOGO_PLANTILLAS.map(p => {
+              const activo = idActivoUI === p.id
+              return (
+                <PlantillaCard
+                  key={p.id}
+                  plantilla={p}
+                  activo={activo}
+                  onClick={() => aplicarPlantilla(p.id)}
+                  nombrePreview={restaurante?.nombre || 'Restaurante'}
+                  fondoLegacy={form.color_fondo}
+                  acentoLegacy={form.color_acento}
+                />
+              )
+            })}
+          </div>
+          {opciones.plantilla === null && plantillaImplicita && (
+            <p className="cpdf-sub" style={{ fontSize: 11, marginTop: 6 }}>
+              Esta carta no tiene plantilla guardada. Se muestra como
+              «{plantillaImplicita === 'clasica' ? 'Clásica (actual)' : 'Personalizada'}»
+              según su configuración actual. Pulsa una tarjeta para fijarla.
+            </p>
+          )}
+
+          {/* Controles de acento: solo editables en 'personalizada' */}
+          <div className="cpdf-field" style={{ marginTop: 14 }}>
+            <label>Color de acento
+              {temaPreview.tipoPlantilla === 'fija' && (
+                <span className="cpdf-sub" style={{ fontWeight: 400, textTransform: 'none', letterSpacing: 0, marginLeft: 6 }}>
+                  — fijo por la plantilla
+                </span>
+              )}
+              {temaPreview.tipoPlantilla === 'legacy_proxy' && (
+                <span className="cpdf-sub" style={{ fontWeight: 400, textTransform: 'none', letterSpacing: 0, marginLeft: 6 }}>
+                  — se toma de Identidad
+                </span>
+              )}
+            </label>
+            <div className="cpdf-acento-row">
+              <input type="color"
+                value={temaPreview.acento}
+                disabled={temaPreview.tipoPlantilla === 'fija' || temaPreview.tipoPlantilla === 'legacy_proxy'}
+                onChange={e => cambiarAcento(e.target.value)}
+                aria-label="Selector de color del acento" />
+              <input type="text" placeholder="#RRGGBB" maxLength={7}
+                value={acentoHexInput}
+                disabled={temaPreview.tipoPlantilla === 'fija' || temaPreview.tipoPlantilla === 'legacy_proxy'}
+                onChange={e => {
+                  const v = e.target.value
+                  setAcentoHexInput(v)
+                  if (validarHex(v)) cambiarAcento(v)
+                }}
+                aria-label="Hex del acento"
+                style={{ flex: '1 1 auto', minWidth: 0 }} />
+            </div>
+            {temaPreview.tipoPlantilla === 'fija' && (
+              <p className="cpdf-sub" style={{ fontSize: 11, marginTop: 4 }}>
+                Usa <em>Personalizada</em> para cambiar fondo y acento.
+              </p>
+            )}
+          </div>
+
+          {/* Extraer paleta del logo: solo tiene sentido en personalizada */}
+          {opciones.plantilla === 'personalizada' && (
+            <div className="cpdf-field">
+              <button type="button" className="cpdf-btn cpdf-btn--ghost"
+                onClick={usarPaletaDelLogo} disabled={extrayendoPaleta}>
+                {extrayendoPaleta ? 'Analizando logo…' : 'Colores de mi logo'}
+              </button>
+              {paletaError && (
+                <p className="cpdf-sub cpdf-sub-warn" style={{ fontSize: 11, marginTop: 6 }}>
+                  {paletaError}
+                </p>
+              )}
+              {paletaLogo && paletaLogo.length > 0 && (
+                <div className="cpdf-paleta-logo" aria-label="Paleta extraída del logo">
+                  {paletaLogo.map((hex, i) => (
+                    <button key={`${hex}-${i}`} type="button"
+                      className="cpdf-paleta-chip"
+                      style={{ background: hex }}
+                      title={`${hex} — clic para usar como acento`}
+                      onClick={() => cambiarAcento(hex)}>
+                      <span className="cpdf-paleta-chip__hex">{hex}</span>
+                    </button>
+                  ))}
+                </div>
+              )}
+            </div>
+          )}
+
+          {/* Aviso de contraste: SIEMPRE contra el fondo real del tema
+              (no contra blanco). En plantillas fijas no debería saltar
+              porque por diseño cumplen; si salta es un bug del preset.
+              En personalizada es solo aviso, nunca bloqueo. */}
+          {(() => {
+            const c = temaPreview.contrasteAcento
+            if (c === null || c >= UMBRAL_CONTRASTE_ACENTO) return null
+            return (
+              <div className="cpdf-contrast-warn" style={{ marginTop: 8 }}>
+                Contraste del acento {c.toFixed(1)}:1 sobre el fondo del tema
+                (umbral {UMBRAL_CONTRASTE_ACENTO}:1). Los filetes mantendrán
+                tu color; en texto usaremos una versión oscurecida.
+              </div>
+            )
+          })()}
+        </details>
+
+        <details className="cpdf-panel">
           <summary>Identidad</summary>
           <div className="cpdf-field cpdf-field--row">
             <input id="cpdf-fondo" type="color" value={form.color_fondo}
+              disabled={controlesFondoAcentoBloqueados}
               onChange={e => set('color_fondo', e.target.value)} />
-            <label htmlFor="cpdf-fondo">Color de fondo</label>
+            <label htmlFor="cpdf-fondo">
+              Color de fondo
+              {controlesFondoAcentoBloqueados && (
+                <span className="cpdf-sub" style={{ fontWeight: 400, textTransform: 'none', letterSpacing: 0, marginLeft: 6 }}>
+                  — fijo por la plantilla
+                </span>
+              )}
+            </label>
           </div>
-          <div className="cpdf-field cpdf-field--row">
-            <input id="cpdf-acento" type="color" value={form.color_acento}
-              onChange={e => set('color_acento', e.target.value)} />
-            <label htmlFor="cpdf-acento">Color de acento (cabeceras)</label>
-          </div>
-          {!contrasteOk && (
+          {controlesFondoAcentoBloqueados && (
+            <p className="cpdf-sub" style={{ fontSize: 11, marginTop: -8 }}>
+              Usa <em>Personalizada</em> para cambiarlo.
+            </p>
+          )}
+          {!contrasteOk && !controlesFondoAcentoBloqueados && (
             <div className="cpdf-contrast-warn">
               Contraste texto/fondo &lt; WCAG AA (4.5:1). Prueba un fondo más oscuro o claro.
             </div>
@@ -295,14 +540,22 @@ export function CartaPdfEditor({ slug, volverA = null }) {
 
         <details className="cpdf-panel">
           <summary>Tipografía</summary>
+          {temaPreview.tipoPlantilla === 'fija' && (
+            <p className="cpdf-sub" style={{ fontSize: 11 }}>
+              Las fuentes de las plantillas fijas forman parte del diseño.
+              Usa <em>Personalizada</em> para elegir otras.
+            </p>
+          )}
           <div className="cpdf-field">
             <label htmlFor="cpdf-ft">Fuente de títulos (restaurante y secciones)</label>
             <SelectFuente id="cpdf-ft" valor={opciones.fuente_titulo}
+              disabled={temaPreview.tipoPlantilla === 'fija'}
               onChange={v => setOp('fuente_titulo', v)} />
           </div>
           <div className="cpdf-field">
             <label htmlFor="cpdf-fc">Fuente del cuerpo (vinos, precios, intro, pie)</label>
             <SelectFuente id="cpdf-fc" valor={opciones.fuente_cuerpo}
+              disabled={temaPreview.tipoPlantilla === 'fija'}
               onChange={v => setOp('fuente_cuerpo', v)} soloCuerpo />
           </div>
         </details>
@@ -539,9 +792,9 @@ export function CartaPdfEditor({ slug, volverA = null }) {
   )
 }
 
-function SelectFuente({ id, valor, onChange, soloCuerpo = false }) {
+function SelectFuente({ id, valor, onChange, soloCuerpo = false, disabled = false }) {
   return (
-    <select id={id} value={valor} onChange={e => onChange(e.target.value)}>
+    <select id={id} value={valor} disabled={disabled} onChange={e => onChange(e.target.value)}>
       <option value="actual">Actual (sin cambio)</option>
       {FUENTES_POR_GRUPO.map(g => {
         const items = CATALOGO_FUENTES.filter(f => f.grupo === g.grupo
@@ -554,6 +807,54 @@ function SelectFuente({ id, valor, onChange, soloCuerpo = false }) {
         )
       })}
     </select>
+  )
+}
+
+// ── PlantillaCard: mini-previsualización CSS real de cada tarjeta ──
+// Muestra el fondo, el color del título y la familia tipográfica
+// REALES de cada plantilla (no un simple punto de color). Para
+// 'clasica' (legacy_proxy) usa el fondo y acento del restaurante;
+// para 'personalizada' usa los overrides/form activos.
+function PlantillaCard({ plantilla, activo, onClick, nombrePreview, fondoLegacy, acentoLegacy }) {
+  // Resuelve fondo + acento + fuente_titulo para pintar la miniatura.
+  // No depende del catálogo porque algunos tipos NO tienen fondo propio.
+  let bg, acento, fuenteTitulo, colorTitulo
+  if (plantilla.tipo === 'fija') {
+    bg = plantilla.fondo
+    acento = plantilla.color_acento
+    fuenteTitulo = plantilla.fuente_titulo
+    colorTitulo = plantilla.color_acento
+  } else if (plantilla.tipo === 'legacy_proxy') {
+    bg = fondoLegacy || '#1a1a2e'
+    acento = acentoLegacy || '#c9a96e'
+    fuenteTitulo = plantilla.fuente_titulo
+    colorTitulo = acento
+  } else {
+    // personalizada → mostrar la miniatura con fondo claro neutro y
+    // tipo "en blanco" (no comprometemos ningún color específico).
+    bg = '#f4f4f4'
+    acento = '#555555'
+    fuenteTitulo = 'eb-garamond'
+    colorTitulo = '#1a1a1a'
+  }
+  const stackTitulo = stackFuente(fuenteTitulo, { paraTitulo: true })
+  return (
+    <button
+      type="button"
+      className={`cpdf-plantilla-card${activo ? ' is-active' : ''}`}
+      onClick={onClick}
+      aria-pressed={activo}
+      title={plantilla.descripcion}
+    >
+      <span className="cpdf-plantilla-card__preview" style={{ background: bg }} aria-hidden="true">
+        <span className="cpdf-plantilla-card__title"
+          style={{ fontFamily: stackTitulo, color: colorTitulo }}>
+          {(nombrePreview || 'Vinos').slice(0, 14)}
+        </span>
+        <span className="cpdf-plantilla-card__rule" style={{ background: acento }} />
+      </span>
+      <span className="cpdf-plantilla-card__label">{plantilla.label}</span>
+    </button>
   )
 }
 

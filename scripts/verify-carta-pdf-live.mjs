@@ -76,6 +76,10 @@ const OPCIONES_CONFIG_COMPLETA = {
   densidad_forzada: 'auto',
 }
 
+// Rediseño F1.1: catálogo cerrado de 5 ids (minimal/editorial/mediterranea
+// se migraron a 'personalizada' en la normalización; no se testean aquí).
+const PLANTILLAS_IDS = ['clasica', 'papel', 'bodega', 'moderna', 'personalizada']
+
 const PALETAS = [
   // Pase 1 — DEFAULTS. Paleta real de casa-marisma, opciones v2 = {}.
   // Interceptamos la API para forzar carta_pdf_opciones = {} (la DB real
@@ -83,6 +87,15 @@ const PALETAS = [
   // qr en pie, etc.). Esto simula fielmente un restaurante que NUNCA
   // ha abierto el panel v2 → REGLA DE ORO: 2 páginas.
   { nombre: 'defaults', slug: 'casa-marisma', opciones: null, forzarOpcionesVacias: true },
+  // Pases por PLANTILLA — Casa Marisma con cada preset. Intercepta la
+  // API para fijar `carta_pdf_opciones = { plantilla: <id> }` sin
+  // persistir en DB. Cada pase debe salir en ≤ 2 páginas igual que el
+  // pase de defaults (regla de oro de plantillas F1).
+  ...PLANTILLAS_IDS.map(id => ({
+    nombre: `plantilla-${id}`,
+    slug: 'casa-marisma',
+    opciones: { plantilla: id },
+  })),
   // Pase 2 — config completa + 80 vinos CLONADOS sobre casa-marisma.
   // Mantenido por regresión con la verificación v2 original.
   {
@@ -229,6 +242,90 @@ function margenInferiorMm(ctx, width, height, bgRgb) {
   }
   if (yContenidoMasBajo < 0) return height / PX_POR_MM // página toda fondo
   return (height - 1 - yContenidoMasBajo) / PX_POR_MM
+}
+
+// Luminancia WCAG desde triplete RGB 0..255.
+function luminanciaRgb(r, g, b) {
+  const [R, G, B] = [r, g, b].map(v => {
+    const s = v / 255
+    return s <= 0.03928 ? s / 12.92 : Math.pow((s + 0.055) / 1.055, 2.4)
+  })
+  return 0.2126 * R + 0.7152 * G + 0.0722 * B
+}
+function wcagContraste(a, b) {
+  const la = luminanciaRgb(a.r, a.g, a.b)
+  const lb = luminanciaRgb(b.r, b.g, b.b)
+  const [L1, L2] = la >= lb ? [la, lb] : [lb, la]
+  return (L1 + 0.05) / (L2 + 0.05)
+}
+
+/**
+ * Medición por píxeles del contraste entre el texto de cabecera de
+ * sección y el fondo. Dado el bbox (en pt del PDF) del título, lo
+ * convertimos a px del raster, clusterizamos los píxeles de la región
+ * en dos grupos (fondo mayoritario + texto minoritario) y calculamos
+ * el ratio WCAG entre ambos.
+ *
+ * Devuelve `{ contraste, fondoRgb, textoRgb, nPixTexto }` o null si
+ * no hay píxeles de texto detectables.
+ */
+function contrasteCabeceraPx(seccionBbox) {
+  if (!seccionBbox) return null
+  const { xMin, xMax, yBaseline, altoGlifo, rasterCtx, rasterWidthPx, altoPaginaPt, rasterHeightPx } = seccionBbox
+  // Conversión pt → px del raster. El viewport del raster fue creado
+  // con scale=RENDER_SCALE sobre el ancho en pt del PDF.
+  const pxPorPt = rasterWidthPx / seccionBbox.anchoPaginaPt
+  const xPx0 = Math.max(0, Math.floor(xMin * pxPorPt) - 2)
+  const xPx1 = Math.min(rasterWidthPx - 1, Math.ceil(xMax * pxPorPt) + 2)
+  // y-PDF origin bottom-left; raster origin top-left.
+  const yPdfBottom = yBaseline               // baseline (descending capital alcanza ~0 abajo)
+  const yPdfTop = yBaseline + (altoGlifo || 11) * 0.9
+  const yPx0 = Math.max(0, Math.floor((altoPaginaPt - yPdfTop) * pxPorPt) - 1)
+  const yPx1 = Math.min(rasterHeightPx - 1, Math.ceil((altoPaginaPt - yPdfBottom) * pxPorPt) + 1)
+  const w = xPx1 - xPx0 + 1
+  const h = yPx1 - yPx0 + 1
+  if (w <= 0 || h <= 0) return null
+
+  const data = rasterCtx.getImageData(xPx0, yPx0, w, h).data
+
+  // Histograma por luminancia para identificar el fondo (moda).
+  const buckets = new Array(256).fill(0)
+  const sumasPorBucket = new Array(256).fill(null).map(() => ({ r: 0, g: 0, b: 0, n: 0 }))
+  for (let i = 0; i < data.length; i += 4) {
+    const r = data[i], g = data[i + 1], b = data[i + 2]
+    const lumPx = Math.round(luminanciaRgb(r, g, b) * 255)
+    buckets[lumPx]++
+    const s = sumasPorBucket[lumPx]
+    s.r += r; s.g += g; s.b += b; s.n++
+  }
+  // Fondo = bucket con más píxeles.
+  let bucketFondo = 0
+  for (let i = 1; i < 256; i++) if (buckets[i] > buckets[bucketFondo]) bucketFondo = i
+  const fondoS = sumasPorBucket[bucketFondo]
+  const fondoRgb = { r: fondoS.r / fondoS.n, g: fondoS.g / fondoS.n, b: fondoS.b / fondoS.n }
+
+  // Texto = media de TODOS los píxeles cuya luminancia dista >= 30 del
+  // fondo (umbral empírico que filtra anti-alias y deja los trazos
+  // "sólidos"). Robusto para texto fino sobre fondos claros u oscuros.
+  const UMBRAL_DIST = 30
+  let tR = 0, tG = 0, tB = 0, tN = 0
+  for (let i = 0; i < data.length; i += 4) {
+    const r = data[i], g = data[i + 1], b = data[i + 2]
+    const lumPx = Math.round(luminanciaRgb(r, g, b) * 255)
+    if (Math.abs(lumPx - bucketFondo) < UMBRAL_DIST) continue
+    tR += r; tG += g; tB += b; tN++
+  }
+  if (tN < 8) return null   // demasiado pocos píxeles de texto
+  const textoRgb = { r: tR / tN, g: tG / tN, b: tB / tN }
+  return {
+    contraste: wcagContraste(fondoRgb, textoRgb),
+    fondoRgb: redondearRgb(fondoRgb),
+    textoRgb: redondearRgb(textoRgb),
+    nPixTexto: tN,
+  }
+}
+function redondearRgb(x) {
+  return { r: Math.round(x.r), g: Math.round(x.g), b: Math.round(x.b) }
 }
 
 async function ejecutarPase(browser, paleta) {
@@ -397,6 +494,22 @@ async function ejecutarPase(browser, paleta) {
   })
   console.log('[pase] Todos los IMG:', JSON.stringify(logosDom, null, 2))
   const logosOK = logosDom.length === 0 || logosDom.every(l => l.w > 0 && l.h > 0)
+
+  // Bbox del PRIMER .cpdf-section__title directamente desde el DOM.
+  // Lo hacemos aquí (antes de generar el PDF) porque pdfjs tokeniza
+  // letra-por-letra el letter-spacing 0.18em del header y el match
+  // por texto falla. Con el bbox del DOM podemos mapear 1:1 a pt del
+  // PDF (preferCSSPageSize mantiene 1 px CSS = 1 pt PDF en A4).
+  const seccionDom = await page.evaluate(() => {
+    const el = document.querySelector('.cpdf-section__title')
+    if (!el) return null
+    const r = el.getBoundingClientRect()
+    return {
+      x: r.left, y: r.top, w: r.width, h: r.height,
+      label: el.textContent?.trim() || '',
+    }
+  })
+  console.log('[pase] Primer título de sección (DOM):', seccionDom)
   if (!logosOK) {
     console.log('[pase] ❌ Hay logos con dimensión 0×0')
   }
@@ -418,6 +531,10 @@ async function ejecutarPase(browser, paleta) {
   // cadena; en pdfjs cada item tiene transform[4]=x, transform[5]=y,
   // width, height en coordenadas PDF).
   let creditoBbox = null
+  // bbox del primer título de sección: lo extraemos del DOM (seccionDom)
+  // porque pdfjs tokeniza por letra el letter-spacing 0.18em. Lo
+  // montaremos como seccionBbox con las coordenadas del raster más abajo.
+  let seccionBbox = null
   // bbox + nº de líneas del texto QR (el texto exacto configurado).
   const qrTextoEsperado = (paleta.opciones?.qr?.texto) || 'Maridajes y fichas · escanea'
   const qrTextoFragmentos = []
@@ -462,6 +579,7 @@ async function ejecutarPase(browser, paleta) {
       pag: i, chars: txt.length, texto: txt,
       width, height, rasterPath,
       bordes, margenMm,
+      ctx,  // conservado para medición de contraste de cabecera (F1.1)
     })
     if (txt.length > maxChars) maxChars = txt.length
   }
@@ -487,15 +605,67 @@ async function ejecutarPase(browser, paleta) {
     console.log('[pase] Crédito bbox: NO encontrado en PDF')
   }
 
-  // Fuentes embebidas: pdfjs expone commonObjs con los dict de fuente
-  // por página tras getOperatorList. Alternativa: parsear bytes del
-  // PDF buscando /BaseFont /... — más rápido y determinista.
+  // Contraste del título de sección contra su fondo (medido en los
+  // píxeles del raster). Asserción requerida F1.1: cada plantilla
+  // tiene >= 3:1 (umbral WCAG AA para texto grande). Nota: sección
+  // es 9pt uppercase letter-spaced y pesa 700 → entra en "texto grande"
+  // del WCAG (≥ 14pt o ≥ 11pt bold).
+  //
+  // Construimos seccionBbox a partir del bbox del DOM (seccionDom:
+  // getBoundingClientRect del primer .cpdf-section__title en px CSS) y
+  // del primer raster de página. preferCSSPageSize en A4 → 1 px CSS =
+  // 1 pt PDF.
+  var seccionContraste = null
+  if (seccionDom && resultados[0]) {
+    const pag1 = resultados[0]
+    seccionBbox = {
+      pag: 1,
+      xMin: seccionDom.x,
+      xMax: seccionDom.x + seccionDom.w,
+      // yBaseline en pt-PDF (origen abajo-izq): altoPaginaPt - (yTop + h)
+      yBaseline: 841.89 - (seccionDom.y + seccionDom.h),
+      altoGlifo: seccionDom.h,
+      anchoPaginaPt: 595.28,
+      altoPaginaPt: 841.89,
+      rasterWidthPx: pag1.width,
+      rasterHeightPx: pag1.height,
+      rasterCtx: pag1.ctx || null,  // ctx conservado en resultado (ver abajo)
+      rasterPath: pag1.rasterPath,
+    }
+  }
+  if (seccionBbox) {
+    seccionContraste = contrasteCabeceraPx(seccionBbox)
+    if (seccionContraste) {
+      const { contraste, fondoRgb, textoRgb, nPixTexto } = seccionContraste
+      console.log(
+        `[pase] Contraste cabecera sección (medido por píxeles): ${contraste.toFixed(2)}:1 ` +
+        `(texto rgb(${textoRgb.r},${textoRgb.g},${textoRgb.b}) sobre fondo rgb(${fondoRgb.r},${fondoRgb.g},${fondoRgb.b}); ${nPixTexto}px de texto)`
+      )
+    } else {
+      console.log('[pase] Contraste cabecera: no se pudo medir (pocos píxeles de texto)')
+    }
+  } else {
+    console.log('[pase] Contraste cabecera: no se encontró título de sección (sin vinos de esos tipos)')
+  }
+
+  // Fuentes embebidas: agrupamos por familia NORMALIZADA (sin el prefijo
+  // de subset "XXXXXX+" que Chromium añade, y sin el peso "-Bold/-Italic/...").
+  // Antes contábamos "subsets" y cada peso se contaba por separado, lo
+  // que daba cifras engañosas (0 en plantillas que reutilizan fuentes
+  // ya cargadas, 1 cuando en realidad hay 2 familias distintas).
   const pdfRaw = buf.toString('latin1')
-  const fuentesEmbebidas = Array.from(
-    new Set((pdfRaw.match(/\/BaseFont\s*\/([A-Za-z0-9+\-_]+)/g) || [])
-      .map(m => m.replace(/.*\//, '')))
-  )
-  console.log('[pase] Fuentes embebidas en PDF:', fuentesEmbebidas.slice(0, 12).join(', ') + (fuentesEmbebidas.length > 12 ? '…' : ''))
+  const baseFonts = (pdfRaw.match(/\/BaseFont\s*\/([A-Za-z0-9+\-_]+)/g) || [])
+    .map(m => m.replace(/.*\//, ''))
+  const familiasFuente = new Set()
+  for (const bf of baseFonts) {
+    // Quita subset prefix "AAAAAA+" si existe.
+    const sinSubset = bf.replace(/^[A-Z]{6}\+/, '')
+    // Quita peso/estilo típicos para quedarnos con la familia.
+    const familia = sinSubset.replace(/-(Thin|ExtraLight|Light|Regular|Medium|SemiBold|Bold|ExtraBold|Black|Italic)+$/i, '')
+    familiasFuente.add(familia)
+  }
+  const fuentesEmbebidas = [...familiasFuente]
+  console.log(`[pase] Familias de fuente embebidas (${familiasFuente.size}):`, fuentesEmbebidas.join(', ') || '—')
 
   // Descodifica QR del raster si el DOM tenía QR. Buscamos en todas las
   // páginas; basta con que una lo descodifique.
@@ -627,7 +797,19 @@ async function ejecutarPase(browser, paleta) {
   console.log(r14
     ? `✅ Texto QR en ${ysQr.length} línea${ysQr.length === 1 ? '' : 's'}`
     : `❌ Texto QR en ${ysQr.length} líneas (esperado ≤ 1 con default)`)
-  console.log(`· Fuentes embebidas: ${fuentesEmbebidas.length}`)
+  // r15: contraste medido del título de sección ≥ 3:1 (texto grande AA).
+  // Solo asserta si hemos podido medir — pases sin secciones (muy raro)
+  // no se bloquean.
+  let r15 = true
+  if (seccionContraste) {
+    r15 = seccionContraste.contraste >= 3
+    console.log(r15
+      ? `✅ Contraste cabecera sección ${seccionContraste.contraste.toFixed(2)}:1 (≥ 3:1)`
+      : `❌ Contraste cabecera sección ${seccionContraste.contraste.toFixed(2)}:1 < 3:1`)
+  } else {
+    console.log('· Contraste cabecera: no medible (regla no aplica)')
+  }
+  console.log(`· Familias de fuente embebidas: ${fuentesEmbebidas.length}`)
 
   const fallos = []
   if (!r1Efectivo) fallos.push(paleta.flexible ? 'r1-paginas(>4)' : 'r1-paginas')
@@ -644,6 +826,7 @@ async function ejecutarPase(browser, paleta) {
   if (!r12) fallos.push('r12-credito-ausente')
   if (!r13) fallos.push('r13-credito-fuera-de-zona')
   if (!r14) fallos.push('r14-qr-texto-multilinea')
+  if (!r15) fallos.push('r15-contraste-cabecera-seccion')
 
   if (!r4) {
     const paginasConFallo = resultados.filter(r => !r.bordes.ok)

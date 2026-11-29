@@ -18,6 +18,7 @@ import {
   formatearPrecioPdf, lineaOrigenVino, ordenarVinosSeccion, extraerSeccionCopa,
   notaIvaParaPie, colorTextoSegunFondo, ratioContraste,
 } from '../../lib/cartaPdfUtils'
+import { resolverTemaCarta } from '../../lib/cartaPdfTema.js'
 import { stackFuente, factorAnchoFuente } from './fonts.js'
 import { t } from './i18n/index.js'
 
@@ -103,15 +104,39 @@ export function CartaImprimible({ restaurante, secciones, config }) {
   const xtraCompact = densidadForzada === 'compacto-extra'
     || (densidadForzada === 'auto' && xtraAuto)
 
-  // Factor de ancho del cuerpo (fuentes anchas comprimen un pelín el pt)
-  const factorCuerpo = factorAnchoFuente(opciones.fuente_cuerpo)
-  const stackTitulo = stackFuente(opciones.fuente_titulo, { paraTitulo: true })
-  const stackCuerpo = stackFuente(opciones.fuente_cuerpo, { paraTitulo: false })
+  // Resolver de plantilla + paleta + fuentes. Para plantillas 'fija'
+  // (papel/bodega/moderna) el resolver impone fondo y texto principal
+  // de la plantilla y los overrides se ignoran. Para 'legacy_proxy'
+  // (clasica) y legacy (null) usa fondo/acento del restaurante
+  // (columnas). Para 'personalizada' permite todos los overrides.
+  const tema = useMemo(
+    () => resolverTemaCarta(opciones, {
+      restauranteAcento: config.color_acento,
+      restauranteFondo: config.color_fondo,
+    }),
+    [opciones, config.color_acento, config.color_fondo]
+  )
+
+  // Factor de ancho del cuerpo: usa la fuente REAL después de resolver
+  // la plantilla (antes aplicaba sólo si opciones.fuente_cuerpo venía
+  // del select del admin; ahora las plantillas pueden fijar una).
+  const factorCuerpo = factorAnchoFuente(tema.fuenteCuerpo)
+  const stackTitulo = stackFuente(tema.fuenteTitulo, { paraTitulo: true })
+  const stackCuerpo = stackFuente(tema.fuenteCuerpo, { paraTitulo: false })
 
   const styleSheet = {
-    '--cpdf-bg': config.color_fondo,
-    '--cpdf-fg': config.color_texto,
-    '--cpdf-accent': config.color_acento,
+    // Fondo y texto: con plantilla 'fija' vienen del preset (ignoran la
+    // columna del restaurante). Con legacy/clasica/personalizada vienen
+    // del restaurante (clasica usa colorTextoSegunFondo legacy).
+    '--cpdf-bg': tema.fondo,
+    '--cpdf-fg': tema.colorTexto,
+    // Acento "ornamental" (filetes, border-bottom). No necesita contraste.
+    '--cpdf-accent': tema.acento,
+    // Acento "texto" (títulos de sección, subtítulo región). Oscurecido
+    // automáticamente si el acento original tiene < 3:1 contra el fondo.
+    '--cpdf-accent-text': tema.acentoTexto,
+    // Texto secundario (línea 2 "uva · región").
+    '--cpdf-text-secondary': tema.textoSecundario,
     '--cpdf-font': stackTitulo,              // retrocompat
     '--cpdf-font-titulo': stackTitulo,
     '--cpdf-font-cuerpo': stackCuerpo,
@@ -134,21 +159,31 @@ export function CartaImprimible({ restaurante, secciones, config }) {
     && String(qrOpc.posicion || 'cabecera-der').startsWith('cabecera-')
   const qrActivoHero = qrCabeceraActivo
 
-  // Color del crédito: el fg del tema. Si su contraste con el fondo es
-  // muy bajo (< 2), fuerza el OPUESTO al colorTextoSegunFondo para que
-  // nunca quede del mismo color que el fondo. Opacidad 0.4 se aplica
-  // en CSS; aquí sólo elegimos el tono base.
+  // Color del crédito (rediseño F1.1):
+  //   - Legacy (plantilla=null): cálculo ANTIGUO (fg del tema; si
+  //     contraste con el fondo < 2, usa el opuesto automático). Esto
+  //     devuelve exactamente el color del crédito del PR previo cuando
+  //     el restaurante no tiene plantilla, preservando aspecto histórico.
+  //   - Con plantilla ('clasica' / 'papel' / 'bodega' / 'moderna' /
+  //     'personalizada'): gris neutro #666 sobre fondo claro, #bbb sobre
+  //     fondo oscuro (medido con la luminancia del fondo real del tema).
+  //
+  // En los dos casos la opacidad 0.4 del CSS lo deja "discreto".
   const creditoColor = useMemo(() => {
-    const fg = config.color_texto
-    const bg = config.color_fondo
-    const r = ratioContraste(fg, bg)
-    if (r !== null && r < 2) {
-      // fg demasiado cercano al bg → usar el opuesto al calculado.
-      const alt = colorTextoSegunFondo(bg)
-      return alt === fg ? (alt === '#111111' ? '#f6f4f0' : '#111111') : alt
+    const bg = tema.fondo
+    if (tema.plantillaId === null) {
+      // Modo legacy: fórmula histórica (fg con contraste mínimo 2).
+      const fg = tema.colorTexto
+      const r = ratioContraste(fg, bg)
+      if (r !== null && r < 2) {
+        const alt = colorTextoSegunFondo(bg)
+        return alt === fg ? (alt === '#111111' ? '#f6f4f0' : '#111111') : alt
+      }
+      return fg
     }
-    return fg
-  }, [config.color_texto, config.color_fondo])
+    const seraTextoOscuro = colorTextoSegunFondo(bg) === '#111111'
+    return seraTextoOscuro ? '#666666' : '#bbbbbb'
+  }, [tema.plantillaId, tema.fondo, tema.colorTexto])
 
   // Pie: combina carta_pie_texto (si el precio es sin € y nota_euros ON,
   // concatena la nota), y si corresponde añade el crédito discreto.
@@ -167,6 +202,8 @@ export function CartaImprimible({ restaurante, secciones, config }) {
       className={`cpdf-sheet${compacto ? ' cpdf-sheet--compact' : ''}${xtraCompact ? ' cpdf-sheet--xtra-compact' : ''}`}
       data-total-vinos={totalVinos}
       data-densidad={xtraCompact ? 'xtra-compact' : compacto ? 'compact' : 'normal'}
+      data-plantilla={tema.plantillaId || 'legacy'}
+      data-sep={tema.separadorSeccion}
       style={styleSheet}
       aria-label={t('pdf.aria.carta')}
     >
