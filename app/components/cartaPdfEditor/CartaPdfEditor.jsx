@@ -40,6 +40,7 @@ import {
   TITULO_OTROS_VINOS_DEFAULT,
   _generarIdSeccion,
 } from '../../lib/cartaPdfUtils'
+import { normalizarIdioma } from '../cartaImprimible/i18n/index.js'
 import {
   CATALOGO_PLANTILLAS,
   obtenerPlantilla,
@@ -106,6 +107,12 @@ export function CartaPdfEditor({ slug, volverA = null }) {
   // ellos. Se guarda en estado para no reiniciar al reordenar.
   const [buscadorOrden, setBuscadorOrden] = useState('')
 
+  // F3 — Idioma del editor (vista previa + botón Descargar PDF).
+  // Estado LOCAL, no se persiste en carta_pdf_opciones: cada idioma
+  // genera su propio PDF (carta-<slug>.pdf / carta-<slug>-en.pdf), no
+  // sustituye al otro. 'es' | 'en'.
+  const [idiomaEditor, setIdiomaEditor] = useState('es')
+
   // ── Carga inicial vía API (owner o admin + editor_carta) ──────────────
   useEffect(() => {
     let cancelado = false
@@ -163,8 +170,12 @@ export function CartaPdfEditor({ slug, volverA = null }) {
   }, [slug])
 
   // ── Derivados ────────────────────────────────────────────────────────
+  // F3: pasamos el idioma del editor para que los labels de secciones
+  // automáticas (Tintos/Reds…) y el localeCompare usen el idioma correcto
+  // en la vista previa.
   const { secciones, total, omitidos } = useMemo(
-    () => agruparVinosPorSeccion(vinos), [vinos]
+    () => agruparVinosPorSeccion(vinos, { idioma: idiomaEditor }),
+    [vinos, idiomaEditor]
   )
   const vinosConCopa = useMemo(
     () => (vinos || []).filter(v => Number(v.precio_copa) > 0).length,
@@ -174,6 +185,31 @@ export function CartaPdfEditor({ slug, volverA = null }) {
     return JSON.stringify(form) !== JSON.stringify(guardado.form)
       || JSON.stringify(opciones) !== JSON.stringify(guardado.opciones)
   }, [form, opciones, guardado])
+
+  // F3: cuenta de textos propios del restaurante que no tienen
+  // traducción al inglés. Ignora los textos que vienen del diccionario
+  // (Botella/Copa/etc) porque esos SIEMPRE están traducidos.
+  // No bloquea, solo informa: al imprimir en EN sin traducir, los
+  // campos vacíos hacen fallback al texto español (nunca hueco visual).
+  const textosSinTraducir = useMemo(() => {
+    let n = 0
+    const tieneEs = v => typeof v === 'string' && v.trim().length > 0
+    if (tieneEs(form.carta_descripcion) && !tieneEs(opciones.descripcion_en)) n++
+    if (tieneEs(form.carta_pie_texto) && !tieneEs(opciones.pie_en)) n++
+    if (tieneEs(opciones.qr?.texto) && !tieneEs(opciones.qr?.texto_en)) n++
+    // Sólo contamos "Otros vinos" si el restaurante personalizó el
+    // título (si usa el default "Otros vinos" ya hay traducción del
+    // diccionario — "Other wines").
+    if (tieneEs(opciones.otros_vinos_titulo)
+        && opciones.otros_vinos_titulo !== TITULO_OTROS_VINOS_DEFAULT
+        && !tieneEs(opciones.otros_vinos_titulo_en)) n++
+    if (opciones.orden_modo === 'manual') {
+      for (const s of (opciones.secciones_manual || [])) {
+        if (tieneEs(s.titulo) && !tieneEs(s.titulo_en)) n++
+      }
+    }
+    return n
+  }, [form, opciones])
   const colorTexto = useMemo(() => colorTextoSegunFondo(form.color_fondo), [form.color_fondo])
   const contrasteOk = useMemo(() => {
     const r = ratioContraste(form.color_fondo, colorTexto)
@@ -235,6 +271,34 @@ export function CartaPdfEditor({ slug, volverA = null }) {
   function set(campo, valor) { setForm(prev => ({ ...prev, [campo]: valor })) }
   function setOp(campo, valor) { setOpciones(prev => ({ ...prev, [campo]: valor })) }
   function setOpQr(campo, valor) { setOpciones(prev => ({ ...prev, qr: { ...prev.qr, [campo]: valor } })) }
+
+  // ── F3: escritura de campos _en con patrón F2 (raw on change, trim
+  // on blur). Sin esto, el bugfix de "Paraempezar" se repetiría en
+  // cada textarea en inglés: al colapsar espacios en cada tecla no se
+  // podrían escribir palabras separadas.
+  function setOpEnRaw(campo, valor, max) {
+    const cortado = String(valor || '').slice(0, max)
+    setOpciones(prev => ({ ...prev, [campo]: cortado }))
+  }
+  function setOpEnBlur(campo, max) {
+    setOpciones(prev => {
+      const limpio = String(prev[campo] || '').replace(/[ \t]+/g, ' ').trim().slice(0, max)
+      // null cuando queda vacío: el renderer hace fallback a ES si el
+      // campo _en es null/''. Guardar string vacío complicaría la UI
+      // (quedarían "traducciones en blanco" que no son fallback real).
+      return { ...prev, [campo]: limpio || null }
+    })
+  }
+  function setOpQrEnRaw(valor, max) {
+    const cortado = String(valor || '').slice(0, max)
+    setOpciones(prev => ({ ...prev, qr: { ...prev.qr, texto_en: cortado } }))
+  }
+  function setOpQrEnBlur(max) {
+    setOpciones(prev => {
+      const limpio = String(prev.qr?.texto_en || '').replace(/[ \t]+/g, ' ').trim().slice(0, max)
+      return { ...prev, qr: { ...prev.qr, texto_en: limpio || null } }
+    })
+  }
 
   function addLogo() {
     if (opciones.logos.length >= 4) return
@@ -379,6 +443,20 @@ export function CartaPdfEditor({ slug, volverA = null }) {
     }))
   }
 
+  // F3: título en inglés de una sección manual. Mismo patrón F2 (raw
+  // en onChange, trim+colapso en onBlur). Vacío → null para fallback a ES.
+  function renombrarSeccionEn(idSec, titulo_en) {
+    const cortado = String(titulo_en || '').slice(0, LIMITE_TITULO_SECCION)
+    setSecciones(prev => prev.map(s => s.id === idSec ? { ...s, titulo_en: cortado } : s))
+  }
+  function normalizarTituloSeccionEn(idSec) {
+    setSecciones(prev => prev.map(s => {
+      if (s.id !== idSec) return s
+      const limpio = String(s.titulo_en || '').replace(/[ \t]+/g, ' ').trim().slice(0, LIMITE_TITULO_SECCION)
+      return { ...s, titulo_en: limpio || null }
+    }))
+  }
+
   function borrarSeccion(idSec) {
     // Los vinos de la sección quedan "sin asignar" (el render los mete en
     // "Otros vinos" al final automáticamente, o los oculta si el user
@@ -470,7 +548,12 @@ export function CartaPdfEditor({ slug, volverA = null }) {
       setTimeout(() => setStatus({ kind: '', text: '' }), 4000)
       return
     }
-    const url = `/imprimir/carta-pdf/${encodeURIComponent(slug)}?print=1&_=${Date.now()}`
+    // F3: `lang=` siempre va. En 'es' es inocuo (defaults iguales al
+    // comportamiento previo, validado por snapshot sin-lang vs con-lang=es).
+    // En 'en' activa la traducción del renderer + document.title para
+    // que el navegador sugiera el filename "carta-<slug>-en.pdf".
+    const lang = normalizarIdioma(idiomaEditor)
+    const url = `/imprimir/carta-pdf/${encodeURIComponent(slug)}?print=1&lang=${lang}&_=${Date.now()}`
     window.open(url, '_blank', 'noopener,noreferrer')
   }
 
@@ -503,6 +586,34 @@ export function CartaPdfEditor({ slug, volverA = null }) {
             <> <span className="cpdf-sub-warn">{omitidos.length} sin precio no se imprimen.</span></>
           )}
         </p>
+
+        {/* F3 — Selector de idioma. ESTADO LOCAL: no se guarda en
+            carta_pdf_opciones. Cambiar idioma sólo altera la vista
+            previa y el PDF que descargarás; el texto del restaurante
+            (descripción, pie, títulos manuales) se guarda igual en
+            ambos idiomas (ES obligatorio, EN opcional con fallback). */}
+        <div className="cpdf-field" role="radiogroup" aria-label="Idioma de la carta">
+          <label>Idioma de la carta</label>
+          <div className="cpdf-radio-row">
+            <label className="cpdf-field--check">
+              <input type="radio" name="cpdf-idioma-editor"
+                checked={idiomaEditor === 'es'}
+                onChange={() => setIdiomaEditor('es')} />
+              Español
+            </label>
+            <label className="cpdf-field--check">
+              <input type="radio" name="cpdf-idioma-editor"
+                checked={idiomaEditor === 'en'}
+                onChange={() => setIdiomaEditor('en')} />
+              English
+            </label>
+          </div>
+          {idiomaEditor === 'en' && textosSinTraducir > 0 && (
+            <p className="cpdf-sub cpdf-sub-warn" style={{ fontSize: 11, marginTop: 4 }}>
+              {textosSinTraducir} texto{textosSinTraducir > 1 ? 's' : ''} sin traducir al inglés — se usará el español como respaldo.
+            </p>
+          )}
+        </div>
 
         <details open className="cpdf-panel">
           <summary>Plantilla y colores</summary>
@@ -655,6 +766,73 @@ export function CartaPdfEditor({ slug, volverA = null }) {
           </div>
         </details>
 
+        {/* F3 — Traducciones al inglés. Panel ÚNICO para los textos del
+            restaurante (los del diccionario — Botella/Copa/Tintos/... —
+            ya están traducidos automáticamente). Vacío en EN = fallback
+            al ES, nunca hueco visual en el PDF. */}
+        <details className={`cpdf-panel${idiomaEditor === 'en' ? ' is-open-hint' : ''}`}
+                 open={idiomaEditor === 'en'}>
+          <summary>
+            Traducciones (inglés)
+            {textosSinTraducir > 0 && (
+              <span className="cpdf-sub-warn" style={{ marginLeft: 8, fontSize: 11 }}>
+                · {textosSinTraducir} sin traducir
+              </span>
+            )}
+          </summary>
+          <p className="cpdf-sub" style={{ fontSize: 11, marginBottom: 8 }}>
+            Rellena sólo los textos propios del restaurante. Si dejas uno
+            vacío, en la carta en inglés se mostrará el texto español.
+            Los nombres de vinos, uvas, regiones y bodegas nunca se traducen.
+          </p>
+          <div className="cpdf-field">
+            <label htmlFor="cpdf-desc-en">Texto de presentación (EN)</label>
+            <textarea id="cpdf-desc-en"
+              value={opciones.descripcion_en || ''}
+              maxLength={600}
+              placeholder={form.carta_descripcion ? '— traduce aquí la presentación —' : ''}
+              onChange={e => setOpEnRaw('descripcion_en', e.target.value, 600)}
+              onBlur={() => setOpEnBlur('descripcion_en', 600)} />
+          </div>
+          <div className="cpdf-field">
+            <label htmlFor="cpdf-pie-en">Pie de página (EN)</label>
+            <input id="cpdf-pie-en" type="text"
+              value={opciones.pie_en || ''}
+              maxLength={400}
+              placeholder={form.carta_pie_texto ? '— traduce aquí el pie —' : ''}
+              onChange={e => setOpEnRaw('pie_en', e.target.value, 400)}
+              onBlur={() => setOpEnBlur('pie_en', 400)} />
+          </div>
+          <div className="cpdf-field">
+            <label htmlFor="cpdf-qr-txt-en">Texto bajo el QR (EN)</label>
+            <input id="cpdf-qr-txt-en" type="text"
+              value={opciones.qr?.texto_en || ''}
+              maxLength={140}
+              placeholder={opciones.qr?.texto ? '— traduce aquí el texto del QR —' : ''}
+              onChange={e => setOpQrEnRaw(e.target.value, 140)}
+              onBlur={() => setOpQrEnBlur(140)} />
+          </div>
+          <div className="cpdf-field">
+            <label htmlFor="cpdf-otros-en">Título de «Otros vinos» (EN)</label>
+            <input id="cpdf-otros-en" type="text"
+              value={opciones.otros_vinos_titulo_en || ''}
+              maxLength={LIMITE_TITULO_SECCION}
+              placeholder="Other wines"
+              onChange={e => setOpEnRaw('otros_vinos_titulo_en', e.target.value, LIMITE_TITULO_SECCION)}
+              onBlur={() => setOpEnBlur('otros_vinos_titulo_en', LIMITE_TITULO_SECCION)} />
+            <p className="cpdf-sub" style={{ fontSize: 11, marginTop: 4 }}>
+              Si usas el título por defecto («Otros vinos»), ya está traducido automáticamente.
+            </p>
+          </div>
+          {opciones.orden_modo === 'manual' && (opciones.secciones_manual?.length > 0) && (
+            <p className="cpdf-sub" style={{ fontSize: 11, marginTop: 8 }}>
+              Los títulos de tus secciones manuales se traducen desde el
+              panel <em>Orden y secciones</em> (campo «Título en inglés»
+              bajo cada sección).
+            </p>
+          )}
+        </details>
+
         <details className="cpdf-panel">
           <summary>Tipografía</summary>
           {temaPreview.tipoPlantilla === 'fija' && (
@@ -767,6 +945,8 @@ export function CartaPdfEditor({ slug, volverA = null }) {
                 onCrear={crearSeccionManual}
                 onRenombrar={renombrarSeccion}
                 onRenombrarBlur={normalizarTituloSeccion}
+                onRenombrarEn={renombrarSeccionEn}
+                onRenombrarEnBlur={normalizarTituloSeccionEn}
                 onBorrar={borrarSeccion}
                 onMoverSeccion={moverSeccion}
                 onMoverVino={moverVinoDentroSeccion}
@@ -934,6 +1114,9 @@ export function CartaPdfEditor({ slug, volverA = null }) {
             <label>Texto bajo el QR</label>
             <input type="text" value={opciones.qr.texto} maxLength={140}
               onChange={e => setOpQr('texto', e.target.value)} />
+            <p className="cpdf-sub" style={{ fontSize: 11, marginTop: 4 }}>
+              La versión en inglés se edita en <em>Traducciones (inglés)</em>.
+            </p>
           </div>
         </details>
 
@@ -965,7 +1148,7 @@ export function CartaPdfEditor({ slug, volverA = null }) {
             onClick={abrirImpresion}
             disabled={hayCambios || guardando}
             title={hayCambios ? 'Guarda los cambios primero' : 'Abre el PDF en una pestaña nueva'}>
-            Descargar PDF
+            {idiomaEditor === 'en' ? 'Descargar PDF (EN)' : 'Descargar PDF'}
           </button>
         </div>
       </aside>
@@ -975,6 +1158,7 @@ export function CartaPdfEditor({ slug, volverA = null }) {
           restaurante={restaurante}
           secciones={secciones}
           config={configPreview}
+          idioma={idiomaEditor}
         />
       </div>
 
@@ -1058,7 +1242,9 @@ function PlantillaCard({ plantilla, activo, onClick, nombrePreview, fondoLegacy,
 // "Mover a…". Accesible por teclado y usable en móvil.
 function ListaManualSecciones({
   secciones, vinos, buscador, onBuscador,
-  onCrear, onRenombrar, onRenombrarBlur, onBorrar, onMoverSeccion,
+  onCrear, onRenombrar, onRenombrarBlur,
+  onRenombrarEn, onRenombrarEnBlur,
+  onBorrar, onMoverSeccion,
   onMoverVino, onMoverVinoA, onOrdenarSeccionPor,
   otrosTitulo, onOtrosTitulo, onOtrosTituloBlur,
   ocultarSinAsignar, onOcultarSinAsignar,
@@ -1145,6 +1331,27 @@ function ListaManualSecciones({
                 onClick={() => onBorrar(sec.id)}>Borrar</button>
             </div>
           </div>
+          {/* F3 — Título en inglés (plegable, opcional). Si queda
+              vacío, el renderer hace fallback al título en español. */}
+          {onRenombrarEn && (
+            <details className="cpdf-manual__titulo-en">
+              <summary className="cpdf-sub" style={{ fontSize: 11 }}>
+                Título en inglés
+                {sec.titulo_en ? ' · ' + sec.titulo_en : ' — vacío (se usará el español)'}
+              </summary>
+              <div className="cpdf-field" style={{ marginTop: 6 }}>
+                <input
+                  type="text"
+                  value={sec.titulo_en || ''}
+                  maxLength={LIMITE_TITULO_SECCION}
+                  placeholder="Ej.: Reds from Rioja"
+                  onChange={e => onRenombrarEn(sec.id, e.target.value)}
+                  onBlur={() => onRenombrarEnBlur && onRenombrarEnBlur(sec.id)}
+                  aria-label="Título de la sección en inglés"
+                />
+              </div>
+            </details>
+          )}
           <ul className="cpdf-manual__vinos">
             {sec.vinos.filter(filtra).map((v, i) => (
               <li key={v.id} className="cpdf-manual__vino">

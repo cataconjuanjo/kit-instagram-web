@@ -122,3 +122,9 @@ quedado pendiente, y qué debe verificar el usuario manualmente.
 
 **R9.** Todo script nuevo nace con `--dry-run` por defecto: no escribe en la base
 salvo que se le pase `--apply` de forma explícita.
+
+---
+
+# Herramientas
+
+Para buscar texto en el código usa SIEMPRE la herramienta Grep integrada, y para localizar archivos la herramienta Glob. No uses grep, find, cat, head ni tail por Bash: provocan avisos de confirmación innecesarios. Para leer archivos usa la herramienta Read.

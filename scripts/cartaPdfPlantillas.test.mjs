@@ -228,12 +228,16 @@ test('PATCH: hex basura se limpia a null antes de persistir', () => {
 test('compat: normalizar({}) tiene las claves esperadas (snapshot)', () => {
   const r = normalizarOpcionesCartaPdf({})
   const keys = Object.keys(r).sort()
+  // F3: snapshot ampliado para incluir los 3 campos top-level de
+  // traducciones al inglés (descripcion_en, pie_en, otros_vinos_titulo_en).
+  // El texto_en del QR está dentro de r.qr, no a este nivel.
   assert.deepEqual(keys, [
     'color_acento',
     'color_texto_secundario',
     'copa_modo',
     'credito',
     'densidad_forzada',
+    'descripcion_en',
     'fuente_cuerpo',
     'fuente_titulo',
     'logos',
@@ -243,12 +247,17 @@ test('compat: normalizar({}) tiene las claves esperadas (snapshot)', () => {
     'orden_secundario',
     'orden_vinos',
     'otros_vinos_titulo',
+    'otros_vinos_titulo_en',
+    'pie_en',
     'plantilla',
     'precio_formato',
     'qr',
     'secciones_manual',
     'subtitulos_region',
   ])
+  assert.equal(r.descripcion_en, null)
+  assert.equal(r.pie_en, null)
+  assert.equal(r.otros_vinos_titulo_en, null)
   assert.equal(r.plantilla, null)
   assert.equal(r.color_acento, null)
   assert.equal(r.color_texto_secundario, null)

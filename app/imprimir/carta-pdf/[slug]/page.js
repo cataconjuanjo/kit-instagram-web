@@ -19,6 +19,7 @@ import { useEffect, useMemo, useState, useRef } from 'react'
 import { useParams, useSearchParams } from 'next/navigation'
 import { CartaImprimible } from '../../../components/cartaImprimible/CartaImprimible'
 import { classNameTodasLasVariables } from '../../../components/cartaImprimible/fonts.js'
+import { normalizarIdioma } from '../../../components/cartaImprimible/i18n/index.js'
 import {
   agruparVinosPorSeccion,
   colorTextoSegunFondo,
@@ -53,6 +54,10 @@ export default function ImprimirCartaPdfPage() {
   // actual+nuevo del simulador), sin exigir carta_publica_activa.
   const modoBorrador = searchParams.get('simulacion') === '1'
   const tokenBorrador = searchParams.get('token') || ''
+  // F3 multi-idioma: ?lang=es|en. Sin él → 'es' (default idéntico al
+  // comportamiento anterior; test de regresión lo garantiza). Cualquier
+  // otro valor ('fr', 'xx', números) se normaliza también a 'es'.
+  const lang = normalizarIdioma(searchParams.get('lang'))
 
   const [cargando, setCargando] = useState(true)
   const [error, setError] = useState('')
@@ -94,6 +99,17 @@ export default function ImprimirCartaPdfPage() {
     cargar()
     return () => { cancelado = true }
   }, [slug, modoBorrador, tokenBorrador])
+
+  // F3: nombre del archivo que sugerirá el navegador al imprimir/guardar
+  // PDF. Chrome/Firefox usan document.title. ES = 'carta-<slug>', EN =
+  // 'carta-<slug>-en'. Así el usuario que elige "Guardar como PDF" en
+  // el diálogo de impresión ve el nombre correcto sin configurar nada.
+  useEffect(() => {
+    if (typeof document === 'undefined') return
+    const prev = document.title
+    document.title = `carta-${slug}${lang === 'en' ? '-en' : ''}`
+    return () => { document.title = prev }
+  }, [slug, lang])
 
   // Esperar a que las fuentes estén cargadas + un pequeño delay para imágenes.
   useEffect(() => {
@@ -167,8 +183,11 @@ export default function ImprimirCartaPdfPage() {
   }, [tema.fondo, tema.colorTexto, tema.acento])
 
   const { secciones } = useMemo(
-    () => agruparVinosPorSeccion(datos?.vinos || []),
-    [datos]
+    // Pasamos el idioma para que los labels de secciones automáticas
+    // (Tintos/Reds, Blancos/Whites...) salgan traducidos y el
+    // localeCompare use es-ES / en-GB.
+    () => agruparVinosPorSeccion(datos?.vinos || [], { idioma: lang }),
+    [datos, lang]
   )
 
   const bodyClass = `cpdf-print-body ${CLASS_FUENTES}`
@@ -186,11 +205,12 @@ export default function ImprimirCartaPdfPage() {
   }
 
   return (
-    <main className={bodyClass} style={styleRoot}>
+    <main className={bodyClass} style={styleRoot} lang={lang}>
       <CartaImprimible
         restaurante={datos.restaurante}
         secciones={secciones}
         config={config}
+        idioma={lang}
       />
     </main>
   )
