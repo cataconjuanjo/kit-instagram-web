@@ -345,7 +345,8 @@ export default function SimuladorCarta() {
     const activas = lineas.filter(l => l.estado !== 'fuera')
     const opciones = restaurante?.carta_pdf_opciones || null
     // Margen objetivo: 65% sobre PVP (línea de referencia; es un aviso suave).
-    return avisosCalidadCarta(activas, opciones, 0.65)
+    // F3: pasamos restaurante para detectar textos propios sin traducir al inglés.
+    return avisosCalidadCarta(activas, opciones, 0.65, restaurante)
   }, [lineas, restaurante])
 
   // ── Comparación borrador vs carta oficial ─────────────────────────
@@ -571,7 +572,7 @@ export default function SimuladorCarta() {
   // ligado al restaurante y abre /imprimir/carta-pdf en una pestaña nueva.
   // El endpoint /borrador valida el token y devuelve la propuesta del
   // simulador (estado actual+nuevo) sin exigir carta_publica_activa.
-  async function abrirCartaImprimibleBorrador() {
+  async function abrirCartaImprimibleBorrador(lang = 'es') {
     if (!restaurante?.id || generandoBorradorPdf) return
     setGenerandoBorradorPdf(true)
     try {
@@ -579,7 +580,9 @@ export default function SimuladorCarta() {
       const res = await fetch('/api/simulador/imprimir-borrador', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${t}` },
-        body: JSON.stringify({ restaurante_id: restaurante.id }),
+        // F3: `lang` acompaña a la URL, no al token. El mismo token firmado
+        // sirve para ES y EN (no invalida la firma HMAC).
+        body: JSON.stringify({ restaurante_id: restaurante.id, lang }),
       })
       const json = await res.json().catch(() => ({}))
       if (!res.ok) {
@@ -1176,9 +1179,20 @@ export default function SimuladorCarta() {
               className={simStyles.accionBtn}
               disabled={!restaurante?.id || generandoBorradorPdf}
               title="Genera el PDF A4 del borrador — el QR/costes nunca viajan sin plan premium"
-              onClick={abrirCartaImprimibleBorrador}
+              onClick={() => abrirCartaImprimibleBorrador('es')}
             >
               {generandoBorradorPdf ? 'Preparando…' : 'Carta imprimible'}
+            </button>
+
+            {/* F3: segunda variante en inglés. Mismo endpoint, mismo token. */}
+            <button
+              type="button"
+              className={simStyles.accionBtn}
+              disabled={!restaurante?.id || generandoBorradorPdf}
+              title="Carta imprimible — versión en inglés (los nombres de vinos no se traducen)"
+              onClick={() => abrirCartaImprimibleBorrador('en')}
+            >
+              {generandoBorradorPdf ? 'Preparando…' : 'Carta imprimible (EN)'}
             </button>
 
             <Link

@@ -51,7 +51,10 @@ export function puedePublicarCarta(resumen = {}) {
 // vinos: shape habitual {precio_botella, precio_copa, uva, region, anada, coste_compra?}
 // opciones: carta_pdf_opciones ya normalizada (qr.activo)
 // margen_objetivo: fracción decimal (ej. 0.65 = 65%). Si no se pasa, no se evalúa.
-export function avisosCalidadCarta(vinos = [], opciones = null, margen_objetivo = null) {
+// restaurante: opcional, {carta_descripcion, carta_pie_texto}. Si viene, F3
+//   emite un aviso informativo cuando hay texto propio en español sin
+//   traducción al inglés. No bloquea: el PDF EN hace fallback a ES.
+export function avisosCalidadCarta(vinos = [], opciones = null, margen_objetivo = null, restaurante = null) {
   const activos = vinos || []
   const sinUva = activos.filter(v => !String(v?.uva || '').trim()).length
   const sinRegion = activos.filter(v => !String(v?.region || '').trim()).length
@@ -127,6 +130,37 @@ export function avisosCalidadCarta(vinos = [], opciones = null, margen_objetivo 
         codigo: 'manual_titulos_duplicados',
         nivel: 'aviso',
         texto: `Nombres de sección repetidos: ${duplicados.slice(0, 3).join(', ')}${duplicados.length > 3 ? '…' : ''}. Revisa para no confundir al lector.`,
+      })
+    }
+  }
+
+  // ── F3: textos propios sin traducción al inglés ─────────────────────
+  // Informativo: si el user genera el PDF en EN y hay huecos, cada hueco
+  // hace fallback al ES. No es un bloqueo — algunos restaurantes elegirán
+  // intencionadamente no traducir ciertos textos.
+  if (opciones) {
+    const tieneEs = v => typeof v === 'string' && v.trim().length > 0
+    let sinTraducir = 0
+    if (restaurante) {
+      if (tieneEs(restaurante.carta_descripcion) && !tieneEs(opciones.descripcion_en)) sinTraducir++
+      if (tieneEs(restaurante.carta_pie_texto) && !tieneEs(opciones.pie_en)) sinTraducir++
+    }
+    if (tieneEs(opciones.qr?.texto) && !tieneEs(opciones.qr?.texto_en)) sinTraducir++
+    // Sólo cuenta "Otros vinos" si está personalizado (si el user usa el
+    // default 'Otros vinos' el diccionario ya aporta 'Other wines').
+    if (tieneEs(opciones.otros_vinos_titulo)
+        && opciones.otros_vinos_titulo !== 'Otros vinos'
+        && !tieneEs(opciones.otros_vinos_titulo_en)) sinTraducir++
+    if (opciones.orden_modo === 'manual' && Array.isArray(opciones.secciones_manual)) {
+      for (const s of opciones.secciones_manual) {
+        if (tieneEs(s?.titulo) && !tieneEs(s?.titulo_en)) sinTraducir++
+      }
+    }
+    if (sinTraducir > 0) {
+      avisos.push({
+        codigo: 'i18n_sin_traducir',
+        nivel: 'info',
+        texto: `${sinTraducir} texto${sinTraducir > 1 ? 's' : ''} propio${sinTraducir > 1 ? 's' : ''} del restaurante sin traducir al inglés. En la carta EN se usará el español como respaldo.`,
       })
     }
   }

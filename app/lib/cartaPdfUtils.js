@@ -15,11 +15,30 @@
  */
 
 import { ordenTiposVino, etiquetasTipoVino } from './winePresentation.js'
-import { t } from '../components/cartaImprimible/i18n/index.js'
+import { t, localeDe } from '../components/cartaImprimible/i18n/index.js'
 import { CATALOGO_PLANTILLAS_ID, esIdLegacyMapeable } from './cartaPdfPlantillas.js'
 import { normalizarHex as normalizarHexColor } from './cartaPdfColor.js'
 
+// Legacy fallback para los tests y para imports externos que esperan
+// los plurales en castellano. El renderer multilingüe usa
+// `pluralTipoI18n(tipo, idioma)` (ver más abajo).
 const PLURALES = etiquetasTipoVino().plural
+
+/**
+ * Devuelve el plural del tipo de vino en el idioma indicado.
+ * Pide al diccionario t(`pdf.tipo.plural.<tipo>`); si no existe,
+ * recurre al plural en castellano, y por último al propio tipo.
+ */
+function pluralTipoI18n(tipo, idioma) {
+  const clave = `pdf.tipo.plural.${String(tipo || '').toLowerCase()}`
+  const traducido = t(clave, idioma || 'es')
+  // Si t() devolvió la propia clave (no existía en el idioma pedido),
+  // caemos al plural en español del catálogo, y si tampoco existe, al
+  // propio id del tipo capitalizado.
+  if (traducido && traducido !== clave) return traducido
+  if (PLURALES[tipo]) return PLURALES[tipo]
+  return tipo ? tipo.charAt(0).toUpperCase() + tipo.slice(1) : 'Otros'
+}
 
 /**
  * Formatea un precio como "47 €" / "12,50 €" / "1.234 €" / "10.035 €".
@@ -65,10 +84,12 @@ export function formatearPrecioPdf(valor, opts = {}) {
  *   omitidos: Array<object>,
  * }}
  */
-export function agruparVinosPorSeccion(vinos) {
+export function agruparVinosPorSeccion(vinos, opts = {}) {
   const lista = Array.isArray(vinos) ? vinos : []
   const porTipo = new Map()
   const omitidos = []
+  const idioma = opts.idioma || 'es'
+  const locale = localeDe(idioma)
 
   for (const vino of lista) {
     if (!vino || vino.activo === false) continue
@@ -91,8 +112,8 @@ export function agruparVinosPorSeccion(vinos) {
   for (const tipo of orden) {
     const items = porTipo.get(tipo)
     if (!items || items.length === 0) continue
-    items.sort((a, b) => cmpNombre(a, b))
-    secciones.push({ tipo, label: PLURALES[tipo] || tipo, vinos: items })
+    items.sort((a, b) => cmpNombre(a, b, locale))
+    secciones.push({ tipo, label: pluralTipoI18n(tipo, idioma), vinos: items })
     total += items.length
   }
 
@@ -101,8 +122,8 @@ export function agruparVinosPorSeccion(vinos) {
   for (const tipo of extras) {
     const items = porTipo.get(tipo)
     if (!items || items.length === 0) continue
-    items.sort((a, b) => cmpNombre(a, b))
-    const label = tipo ? tipo.charAt(0).toUpperCase() + tipo.slice(1) : 'Otros'
+    items.sort((a, b) => cmpNombre(a, b, locale))
+    const label = pluralTipoI18n(tipo, idioma)
     secciones.push({ tipo: tipo || 'otros', label, vinos: items })
     total += items.length
   }
@@ -189,10 +210,10 @@ function toNumero(valor) {
   return Number.isFinite(n) && n > 0 ? n : 0
 }
 
-function cmpNombre(a, b) {
-  const na = String(a?.nombre || '').toLocaleLowerCase('es-ES')
-  const nb = String(b?.nombre || '').toLocaleLowerCase('es-ES')
-  return na.localeCompare(nb, 'es-ES')
+function cmpNombre(a, b, locale = 'es-ES') {
+  const na = String(a?.nombre || '').toLocaleLowerCase(locale)
+  const nb = String(b?.nombre || '').toLocaleLowerCase(locale)
+  return na.localeCompare(nb, locale)
 }
 
 function parseHex(hex) {
@@ -246,15 +267,18 @@ export const CATALOGO_POSICIONES_QR = new Set([
  *
  * @returns {string|null} la nota a añadir o null si no procede.
  */
-export function notaIvaParaPie({ precio_formato, nota_euros, carta_pie_texto }) {
+export function notaIvaParaPie({ precio_formato, nota_euros, carta_pie_texto, idioma }) {
   if (precio_formato !== 'sin_euro') return null
   if (nota_euros === false) return null
   const pie = String(carta_pie_texto || '')
   // Detecta "iva" (palabra) o "i.v.a." con los puntos opcionales.
   // Normalizamos puntos → letra para que `\b` reconozca la palabra.
+  // En inglés: detecta también "VAT" para no duplicar la nota si el
+  // restaurante ya la ha escrito en su pie traducido.
   const normalizado = pie.replace(/i\.?v\.?a\.?/gi, 'iva')
   if (/\biva\b/i.test(normalizado)) return null
-  return t('pdf.nota.iva')
+  if (/\bvat\b/i.test(pie)) return null
+  return t('pdf.nota.iva', idioma || 'es')
 }
 
 export const COPA_MODOS = new Set(['no', 'junto', 'seccion', 'ambos'])
@@ -327,6 +351,9 @@ export function normalizarSeccionesManual(raw) {
     // texto: React escapa por defecto). Si llega vacío, "Sin título".
     const tituloRaw = typeof sec.titulo === 'string' ? sec.titulo : ''
     const titulo = tituloRaw.replace(/\s+/g, ' ').trim().slice(0, LIMITE_TITULO_SECCION) || 'Sin título'
+    // titulo_en (F3): traducción opcional al inglés. Si falta o es
+    // vacía/espacios, se guarda null → el render respalda con titulo ES.
+    const tituloEnLimpio = sanitizarTextoI18n(sec.titulo_en, LIMITE_TITULO_SECCION)
     // vinos: filtra ids con formato correcto, deduplica contra todos los
     // vinos ya asignados en secciones anteriores, corta a 300.
     const vinosRaw = Array.isArray(sec.vinos) ? sec.vinos : []
@@ -340,9 +367,24 @@ export function normalizarSeccionesManual(raw) {
       vistos.add(v)
       vinos.push(v)
     }
-    resultado.push({ id, titulo, vinos })
+    resultado.push({ id, titulo, titulo_en: tituloEnLimpio, vinos })
   }
   return resultado
+}
+
+/**
+ * Sanitiza un string opcional en inglés (F3 multi-idioma):
+ *   - no-string → null.
+ *   - string vacío (incluso con solo espacios) → null (respaldo a ES).
+ *   - string válido → trim + colapso de dobles + corte a `max`.
+ *
+ * NO permite HTML: React escapa por defecto al renderizar como texto;
+ * esta función solo recorta a longitud y normaliza whitespace.
+ */
+export function sanitizarTextoI18n(valor, max) {
+  if (typeof valor !== 'string') return null
+  const limpio = valor.replace(/\s+/g, ' ').trim().slice(0, max)
+  return limpio || null
 }
 
 /**
@@ -451,6 +493,9 @@ export function normalizarOpcionesCartaPdf(raw) {
     texto: typeof qrRaw.texto === 'string'
       ? qrRaw.texto.trim().slice(0, 140)
       : t('pdf.qr.cta_default'),
+    // F3 multi-idioma: traducción opcional al inglés del texto del QR.
+    // Si falta, el PDF en inglés usa `texto` (ES) como respaldo.
+    texto_en: sanitizarTextoI18n(qrRaw.texto_en, 140),
     color_auto: boolDefault(qrRaw.color_auto, true),
   }
 
@@ -503,6 +548,14 @@ export function normalizarOpcionesCartaPdf(raw) {
     // a la carta actual, regla de oro para restaurantes existentes).
     orden_modo: enumConDefault(r.orden_modo, ORDEN_MODOS, 'automatico'),
     secciones_manual: normalizarSeccionesManual(r.secciones_manual),
+    // ── F3 multi-idioma — traducciones opcionales ──────────────────
+    // Null si faltan o quedan vacíos tras trim. El render en inglés
+    // usa respaldo al texto en español cuando son null. Los límites
+    // coinciden con los de los campos en español (descripcion 600,
+    // pie 400).
+    descripcion_en: sanitizarTextoI18n(r.descripcion_en, 600),
+    pie_en: sanitizarTextoI18n(r.pie_en, 400),
+    otros_vinos_titulo_en: sanitizarTextoI18n(r.otros_vinos_titulo_en, LIMITE_TITULO_SECCION),
     // Título de la sección "Otros vinos" (vinos no asignados en modo
     // manual). Default 'Otros vinos'; el user puede renombrarlo.
     otros_vinos_titulo: typeof r.otros_vinos_titulo === 'string'
@@ -542,7 +595,12 @@ export function construirSeccionesManualDesdeAutomatico(seccionesAgrupadas) {
       asignados.add(vid)
       vinos.push(vid)
     }
-    secciones.push({ id: generarIdSeccion(sec.tipo || 'sec'), titulo, vinos })
+    secciones.push({
+      id: generarIdSeccion(sec.tipo || 'sec'),
+      titulo,
+      titulo_en: null, // F3: sin traducción al precargar; el user la añade luego
+      vinos,
+    })
   }
   return secciones
 }
@@ -576,7 +634,7 @@ export function resolverSeccionesManual(vinos, seccionesManual) {
       usados.add(vid)
       listos.push(v)
     }
-    secciones.push({ id: sec.id, titulo: sec.titulo, vinos: listos })
+    secciones.push({ id: sec.id, titulo: sec.titulo, titulo_en: sec.titulo_en || null, vinos: listos })
   }
   const vinosSinAsignar = (vinos || []).filter(v => v && !usados.has(v.id))
   return { secciones, vinosSinAsignar, idsHuerfanos }
@@ -631,7 +689,8 @@ export function indiceRegionEditorial(regionTexto) {
  *
  * @returns {Array<{region:string, vinos:Array}>}
  */
-export function agruparPorRegion(vinos, ordenSecundario = 'precio_asc') {
+export function agruparPorRegion(vinos, ordenSecundario = 'precio_asc', idioma = 'es') {
+  const locale = localeDe(idioma)
   const porRegion = new Map()
   for (const v of vinos) {
     const key = (v.region && String(v.region).trim()) || 'Otros'
@@ -640,7 +699,7 @@ export function agruparPorRegion(vinos, ordenSecundario = 'precio_asc') {
   }
   const grupos = [...porRegion.entries()]
     .map(([region, items]) => ({ region, items, idx: indiceRegionEditorial(region) }))
-    .sort((a, b) => a.idx - b.idx || a.region.localeCompare(b.region, 'es-ES'))
+    .sort((a, b) => a.idx - b.idx || a.region.localeCompare(b.region, locale))
 
   const cmpSecundario = (a, b) => {
     if (ordenSecundario === 'precio_asc') {
@@ -648,7 +707,7 @@ export function agruparPorRegion(vinos, ordenSecundario = 'precio_asc') {
       const pb = Number(b.precio_botella) || Infinity
       if (pa !== pb) return pa - pb
     }
-    return String(a.nombre || '').localeCompare(String(b.nombre || ''), 'es-ES')
+    return String(a.nombre || '').localeCompare(String(b.nombre || ''), locale)
   }
   for (const g of grupos) g.items.sort(cmpSecundario)
   return grupos.map(g => ({ region: g.region, vinos: g.items }))
@@ -657,12 +716,17 @@ export function agruparPorRegion(vinos, ordenSecundario = 'precio_asc') {
 /**
  * Ordena vinos dentro de una sección según el modo editorial.
  * Devuelve: lista plana ordenada + (opcional) grupos para el renderer.
+ *
+ * El parámetro opcional `idioma` afecta solo al locale usado por
+ * localeCompare (es-ES vs en-GB); los datos de los vinos se imprimen
+ * tal cual (brief F3: NO se traducen nombres, uvas, regiones, bodegas).
  */
-export function ordenarVinosSeccion(vinos, orden = 'alfabetico', ordenSec = 'precio_asc') {
+export function ordenarVinosSeccion(vinos, orden = 'alfabetico', ordenSec = 'precio_asc', idioma = 'es') {
+  const locale = localeDe(idioma)
   const arr = [...vinos]
   if (orden === 'region') {
     // El renderer puede querer los grupos para pintar sub-cabeceras.
-    const grupos = agruparPorRegion(arr, ordenSec)
+    const grupos = agruparPorRegion(arr, ordenSec, idioma)
     return { lista: grupos.flatMap(g => g.vinos), grupos }
   }
   if (orden === 'precio_asc') {
@@ -670,8 +734,8 @@ export function ordenarVinosSeccion(vinos, orden = 'alfabetico', ordenSec = 'pre
     return { lista: arr, grupos: null }
   }
   if (orden === 'uva') {
-    arr.sort((a, b) => String(a.uva || 'zz').localeCompare(String(b.uva || 'zz'), 'es-ES')
-      || String(a.nombre || '').localeCompare(String(b.nombre || ''), 'es-ES'))
+    arr.sort((a, b) => String(a.uva || 'zz').localeCompare(String(b.uva || 'zz'), locale)
+      || String(a.nombre || '').localeCompare(String(b.nombre || ''), locale))
     return { lista: arr, grupos: null }
   }
   if (orden === 'anada') {
@@ -682,7 +746,7 @@ export function ordenarVinosSeccion(vinos, orden = 'alfabetico', ordenSec = 'pre
     })
     return { lista: arr, grupos: null }
   }
-  arr.sort((a, b) => String(a.nombre || '').localeCompare(String(b.nombre || ''), 'es-ES'))
+  arr.sort((a, b) => String(a.nombre || '').localeCompare(String(b.nombre || ''), locale))
   return { lista: arr, grupos: null }
 }
 
@@ -692,20 +756,24 @@ export function ordenarVinosSeccion(vinos, orden = 'alfabetico', ordenSec = 'pre
  * SOLO en POR COPA (quita de su sección original). En "ambos" aparece
  * en POR COPA Y en su sección (con precio botella).
  *
+ * El label de la sección virtual se traduce con el idioma indicado
+ * ("Por copa" / "By the glass").
+ *
  * Devuelve { seccionCopa, idsExcluir } donde idsExcluir se descuenta del
  * listado normal según el modo.
  */
-export function extraerSeccionCopa(vinos, copaModo) {
+export function extraerSeccionCopa(vinos, copaModo, idioma = 'es') {
   if (copaModo !== 'seccion' && copaModo !== 'ambos') {
     return { seccionCopa: null, idsExcluir: new Set() }
   }
   const conCopa = vinos.filter(v => Number(v.precio_copa) > 0)
   if (conCopa.length === 0) return { seccionCopa: null, idsExcluir: new Set() }
 
+  const locale = localeDe(idioma)
   const ordenados = [...conCopa].sort((a, b) => {
-    return String(a.nombre || '').localeCompare(String(b.nombre || ''), 'es-ES')
+    return String(a.nombre || '').localeCompare(String(b.nombre || ''), locale)
   })
-  const seccionCopa = { tipo: 'copa', label: t('pdf.seccion.copa'), vinos: ordenados }
+  const seccionCopa = { tipo: 'copa', label: t('pdf.seccion.copa', idioma), vinos: ordenados }
   const idsExcluir = copaModo === 'seccion' ? new Set(ordenados.map(v => v.id)) : new Set()
   return { seccionCopa, idsExcluir }
 }

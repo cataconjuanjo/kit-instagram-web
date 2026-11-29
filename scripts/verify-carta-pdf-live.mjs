@@ -144,6 +144,42 @@ const PALETAS = [
     nombre: 'manual-oculta-resto', slug: 'casa-marisma',
     ordenManual: { modo: 'parcial', asignar: 10, ocultarSinAsignar: true },
   },
+  // ── F3 — Multi-idioma EN sobre Casa Marisma (5 plantillas) ──────────
+  // Mismos vinos del restaurante, PDF generado con ?lang=en. Los
+  // nombres de vinos/bodegas/uvas NO se traducen; sí se traducen
+  // Tintos→Reds, Blancos→Whites, Botella→Bottle, By the glass, etc.
+  // Mantiene ≤ 2 páginas igual que el pase defaults.
+  ...PLANTILLAS_IDS.map(id => ({
+    nombre: `plantilla-${id}-en`,
+    slug: 'casa-marisma',
+    opciones: { plantilla: id },
+    lang: 'en',
+  })),
+  // (d) traducciones personalizadas: textos propios del restaurante
+  //     con sus pares _en. Así verificamos que descripcion_en, pie_en,
+  //     qr.texto_en y titulo_en se usan en lugar del ES.
+  {
+    nombre: 'textos-propios-en',
+    slug: 'casa-marisma',
+    lang: 'en',
+    opciones: {
+      plantilla: 'clasica',
+      qr: { activo: true, posicion: 'cabecera-der', tamano_mm: 24, texto: 'Maridajes · escanea', texto_en: 'Pairings · scan' },
+      // El renderer lee restaurante.carta_descripcion/pie para ES
+      // (están en la DB real); verificamos la ruta _en:
+      descripcion_en: 'Seaside wines with iodine and salt — a list to pair with the catch of the day.',
+      pie_en: 'Enjoy. VAT included.',
+    },
+  },
+  // (e) fallback ES cuando falta EN: sin descripcion_en/pie_en pero
+  //     con ?lang=en. El componente debe caer a los textos ES del
+  //     restaurante (nunca huecos visuales).
+  {
+    nombre: 'fallback-es-en-lang',
+    slug: 'casa-marisma',
+    lang: 'en',
+    opciones: { plantilla: 'clasica' },
+  },
 ]
 
 /**
@@ -450,8 +486,10 @@ async function ejecutarPase(browser, paleta) {
   }
 
   const slugPaleta = paleta.slug || SLUG
-  const url = `${BASE}/imprimir/carta-pdf/${slugPaleta}`
-  console.log('[pase]', paleta.nombre, '→', url)
+  const lang = paleta.lang === 'en' ? 'en' : 'es'
+  // F3: añade ?lang=en al navegar; en es es inocuo (default).
+  const url = `${BASE}/imprimir/carta-pdf/${slugPaleta}${lang === 'en' ? '?lang=en' : ''}`
+  console.log('[pase]', paleta.nombre, '→', url, `(lang=${lang})`)
   const resp = await page.goto(url, { waitUntil: 'networkidle', timeout: 60_000 })
   console.log('[pase] HTTP:', resp?.status())
 
@@ -930,6 +968,35 @@ async function ejecutarPase(browser, paleta) {
   if (!r14) fallos.push('r14-qr-texto-multilinea')
   if (!r15) fallos.push('r15-contraste-cabecera-seccion')
   if (!r16) fallos.push('r16-orden-manual-titulos')
+
+  // r17 — F3 multi-idioma. Si lang==='en' el PDF debe contener al
+  // menos una etiqueta traducida (plurales de tipo o "By the glass" o
+  // "Bottle"), Y NO debe contener las versiones ES equivalentes de las
+  // SECCIONES AUTOMÁTICAS (Tintos/Blancos/Rosados/Espumosos).
+  //
+  // Nota: el CSS `.cpdf-section__title` usa `letter-spacing: 0.18em` y
+  // `text-transform: uppercase`, por lo que pdfjs extrae "R E D S" (con
+  // espacios) en lugar de "Reds". Buscamos en la versión normalizada
+  // sin espacios y en mayúsculas, exactamente como hace r16 para los
+  // títulos manuales en español.
+  let r17 = true
+  if (lang === 'en') {
+    const textoAll = resultados.map(r => r.texto).join(' ')
+    const textoCompactoUpper = normalizarParaBuscar(textoAll)
+    const marcadoresEn = ['Reds', 'Whites', 'Rosés', 'Sparkling', 'By the glass', 'Bottle', 'Glass']
+    const encontradosEn = marcadoresEn.filter(m => textoCompactoUpper.includes(normalizarParaBuscar(m)))
+    // Prohibidos ES: solo los plurales de SECCIÓN automática. En
+    // compactado estos NO deberían aparecer si el renderer tradujo
+    // bien; si aparecieran, el componente estaría usando el dict ES
+    // pese al ?lang=en.
+    const marcadoresEsProhibidosNorm = ['TINTOS', 'BLANCOS', 'ROSADOS', 'ESPUMOSOS']
+    const encontradosEsProhibidos = marcadoresEsProhibidosNorm.filter(m => textoCompactoUpper.includes(m))
+    r17 = encontradosEn.length >= 1 && encontradosEsProhibidos.length === 0
+    console.log(r17
+      ? `✅ i18n EN: marcadores EN presentes (${encontradosEn.join(', ')}), sin plurales ES de sección`
+      : `❌ i18n EN: marcadoresEn=[${encontradosEn.join(', ')}] prohibidosEsEncontrados=[${encontradosEsProhibidos.join(', ')}]`)
+  }
+  if (!r17) fallos.push('r17-i18n-en')
 
   if (!r4) {
     const paginasConFallo = resultados.filter(r => !r.bordes.ok)
