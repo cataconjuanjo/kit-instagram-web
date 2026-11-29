@@ -104,13 +104,17 @@ export function CartaImprimible({ restaurante, secciones, config }) {
   const xtraCompact = densidadForzada === 'compacto-extra'
     || (densidadForzada === 'auto' && xtraAuto)
 
-  // Resolver de plantilla + paleta + fuentes. Si opciones.plantilla es
-  // null → modo legacy: fuentes 'eb-garamond'/'jetbrains-mono' y acento
-  // = config.color_acento (que viene de restaurantes.color_acento). Si
-  // es un id válido → preset con overrides opcionales.
+  // Resolver de plantilla + paleta + fuentes. Para plantillas 'fija'
+  // (papel/bodega/moderna) el resolver impone fondo y texto principal
+  // de la plantilla y los overrides se ignoran. Para 'legacy_proxy'
+  // (clasica) y legacy (null) usa fondo/acento del restaurante
+  // (columnas). Para 'personalizada' permite todos los overrides.
   const tema = useMemo(
-    () => resolverTemaCarta(opciones, { restauranteAcento: config.color_acento }),
-    [opciones, config.color_acento]
+    () => resolverTemaCarta(opciones, {
+      restauranteAcento: config.color_acento,
+      restauranteFondo: config.color_fondo,
+    }),
+    [opciones, config.color_acento, config.color_fondo]
   )
 
   // Factor de ancho del cuerpo: usa la fuente REAL después de resolver
@@ -121,12 +125,15 @@ export function CartaImprimible({ restaurante, secciones, config }) {
   const stackCuerpo = stackFuente(tema.fuenteCuerpo, { paraTitulo: false })
 
   const styleSheet = {
-    '--cpdf-bg': config.color_fondo,
-    '--cpdf-fg': config.color_texto,
+    // Fondo y texto: con plantilla 'fija' vienen del preset (ignoran la
+    // columna del restaurante). Con legacy/clasica/personalizada vienen
+    // del restaurante (clasica usa colorTextoSegunFondo legacy).
+    '--cpdf-bg': tema.fondo,
+    '--cpdf-fg': tema.colorTexto,
     // Acento "ornamental" (filetes, border-bottom). No necesita contraste.
     '--cpdf-accent': tema.acento,
     // Acento "texto" (títulos de sección, subtítulo región). Oscurecido
-    // automáticamente si el acento original tiene < 3:1 sobre blanco.
+    // automáticamente si el acento original tiene < 3:1 contra el fondo.
     '--cpdf-accent-text': tema.acentoTexto,
     // Texto secundario (línea 2 "uva · región").
     '--cpdf-text-secondary': tema.textoSecundario,
@@ -152,19 +159,31 @@ export function CartaImprimible({ restaurante, secciones, config }) {
     && String(qrOpc.posicion || 'cabecera-der').startsWith('cabecera-')
   const qrActivoHero = qrCabeceraActivo
 
-  // Crédito "Carta Viva × @cataconjuanjo": color GRIS NEUTRO FIJO.
-  // No depende del acento ni de la plantilla (F1): queremos que sea
-  // consistente entre cartas y nunca llame la atención. Elegimos entre
-  // un gris medio y un gris claro según la luminancia del fondo:
-  //   - fondo claro (lum > 0.5) → gris medio #666 (legible pero discreto)
-  //   - fondo oscuro             → gris claro #bbbbbb
-  // Opacidad 0.4 se aplica en CSS → contraste efectivo todavía menor,
-  // que es exactamente el aspecto "discreto" que marca el brief.
+  // Color del crédito (rediseño F1.1):
+  //   - Legacy (plantilla=null): cálculo ANTIGUO (fg del tema; si
+  //     contraste con el fondo < 2, usa el opuesto automático). Esto
+  //     devuelve exactamente el color del crédito del PR previo cuando
+  //     el restaurante no tiene plantilla, preservando aspecto histórico.
+  //   - Con plantilla ('clasica' / 'papel' / 'bodega' / 'moderna' /
+  //     'personalizada'): gris neutro #666 sobre fondo claro, #bbb sobre
+  //     fondo oscuro (medido con la luminancia del fondo real del tema).
+  //
+  // En los dos casos la opacidad 0.4 del CSS lo deja "discreto".
   const creditoColor = useMemo(() => {
-    const bg = config.color_fondo
+    const bg = tema.fondo
+    if (tema.plantillaId === null) {
+      // Modo legacy: fórmula histórica (fg con contraste mínimo 2).
+      const fg = tema.colorTexto
+      const r = ratioContraste(fg, bg)
+      if (r !== null && r < 2) {
+        const alt = colorTextoSegunFondo(bg)
+        return alt === fg ? (alt === '#111111' ? '#f6f4f0' : '#111111') : alt
+      }
+      return fg
+    }
     const seraTextoOscuro = colorTextoSegunFondo(bg) === '#111111'
     return seraTextoOscuro ? '#666666' : '#bbbbbb'
-  }, [config.color_fondo])
+  }, [tema.plantillaId, tema.fondo, tema.colorTexto])
 
   // Pie: combina carta_pie_texto (si el precio es sin € y nota_euros ON,
   // concatena la nota), y si corresponde añade el crédito discreto.

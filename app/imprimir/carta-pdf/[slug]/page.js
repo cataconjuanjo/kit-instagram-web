@@ -24,6 +24,7 @@ import {
   colorTextoSegunFondo,
   normalizarOpcionesCartaPdf,
 } from '../../../lib/cartaPdfUtils'
+import { resolverTemaCarta } from '../../../lib/cartaPdfTema.js'
 import '../../../components/cartaImprimible/carta-imprimible.css'
 import './imprimir-shell.css'
 
@@ -144,17 +145,26 @@ export default function ImprimirCartaPdfPage() {
    * El cleanup borra las propiedades al desmontar para no contaminar
    * otras rutas de la SPA.
    */
+  // Plantilla F1.1: para plantillas fijas (papel/bodega/moderna) el
+  // fondo viene del preset, NO de la columna del restaurante. Resolver
+  // el tema aquí para que html/body hereden el color correcto; sin
+  // esto, Chrome imprimía bordes con el fondo del restaurante en la
+  // última página (fuera del área de la hoja).
+  const tema = useMemo(() => resolverTemaCarta(
+    config.opciones, { restauranteAcento: config.color_acento, restauranteFondo: config.color_fondo }
+  ), [config.opciones, config.color_acento, config.color_fondo])
+
   useEffect(() => {
     const root = document.documentElement
-    root.style.setProperty('--cpdf-bg', config.color_fondo)
-    root.style.setProperty('--cpdf-fg', config.color_texto)
-    root.style.setProperty('--cpdf-accent', config.color_acento)
+    root.style.setProperty('--cpdf-bg', tema.fondo)
+    root.style.setProperty('--cpdf-fg', tema.colorTexto)
+    root.style.setProperty('--cpdf-accent', tema.acento)
     return () => {
       root.style.removeProperty('--cpdf-bg')
       root.style.removeProperty('--cpdf-fg')
       root.style.removeProperty('--cpdf-accent')
     }
-  }, [config.color_fondo, config.color_texto, config.color_acento])
+  }, [tema.fondo, tema.colorTexto, tema.acento])
 
   const { secciones } = useMemo(
     () => agruparVinosPorSeccion(datos?.vinos || []),
@@ -162,7 +172,7 @@ export default function ImprimirCartaPdfPage() {
   )
 
   const bodyClass = `cpdf-print-body ${CLASS_FUENTES}`
-  const styleRoot = { '--cpdf-bg': config.color_fondo }
+  const styleRoot = { '--cpdf-bg': tema.fondo }
 
   if (cargando) {
     return <main className={bodyClass} style={styleRoot}><p className="cpdf-print-msg">Cargando…</p></main>

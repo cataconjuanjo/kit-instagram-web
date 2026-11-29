@@ -1,86 +1,155 @@
 /**
- * Resolver de tema para la Carta PDF.
+ * Resolver de tema para la Carta PDF (rediseño F1.1).
  *
- * A partir de las `opciones` normalizadas (que pueden tener `plantilla`
- * nula + overrides) y del color de acento legacy del restaurante (si
- * existe), produce el bloque de valores CSS que consume la hoja:
+ * Produce el bloque de valores CSS que consume la hoja a partir de
+ * `opciones` (normalizadas) y de los valores legacy del restaurante
+ * (fondo + acento de las columnas, que SOLO se usan si la plantilla
+ * es 'clasica' o si no hay plantilla explícita).
  *
+ * Output:
  *   {
- *     plantillaId,           // null si legacy
- *     separadorSeccion,      // 'linea-fina' si legacy
- *     fuenteTitulo,          // id del catálogo de fonts.js
+ *     plantillaId,           // null | 'clasica' | 'papel' | 'bodega' | 'moderna' | 'personalizada'
+ *     tipoPlantilla,         // 'legacy' | 'legacy_proxy' | 'fija' | 'personalizada'
+ *     separadorSeccion,
+ *     fuenteTitulo,          // id del catálogo (fonts.js)
  *     fuenteCuerpo,
- *     acento,                // hex, para filetes/ornamentos
- *     acentoTexto,           // hex, para texto (oscurecido si contraste<3:1 sobre blanco)
- *     textoSecundario,       // hex, línea 2 de los vinos
+ *     fondo,                 // hex del fondo (siempre resuelto)
+ *     colorTexto,            // hex del texto principal
+ *     acento,                // hex para filetes/ornamentos
+ *     acentoTexto,           // hex para texto en acento (puede oscurecerse)
+ *     textoSecundario,       // hex para línea 2 "uva · región"
+ *     fondoProvieneDePlantilla,  // true si la fija impone el fondo
+ *     acentoOscurecido,
+ *     contrasteAcento,       // contraste del acento contra el FONDO (no blanco)
  *   }
  *
- * Regla de compat: si `plantillaId === null`, acento = legacy
- * (opciones.color_acento override O columna restaurante.color_acento O
- * default dorado); fuentes = 'eb-garamond' / 'jetbrains-mono'; separador
- * = 'linea-fina'. Sin esta regla, carts v1 renderizarían distintas.
+ * Regla de compat: plantilla=null o plantilla='clasica' producen la
+ * MISMA salida cuando fondoRestaurante === default-legacy y no hay
+ * overrides (test de regresión en plantillas.test.mjs).
  */
 
 import { obtenerPlantilla } from './cartaPdfPlantillas.js'
-import { contrasteConBlanco, oscurecerParaContraste, UMBRAL_CONTRASTE_ACENTO } from './cartaPdfColor.js'
+import {
+  contrasteEntre,
+  oscurecerParaContraste,
+  UMBRAL_CONTRASTE_ACENTO,
+  normalizarHex,
+} from './cartaPdfColor.js'
+import { colorTextoSegunFondo } from './cartaPdfUtils.js'
 
-const DEFAULT_ACENTO_LEGACY = '#c9a96e'
-const DEFAULT_TEXTO_SECUNDARIO = '#555555'
-const DEFAULT_FUENTE_TITULO_LEGACY = 'eb-garamond'
-const DEFAULT_FUENTE_CUERPO_LEGACY = 'jetbrains-mono'
+const FONDO_LEGACY = '#1a1a2e'
+const ACENTO_LEGACY = '#c9a96e'
+const TEXTO_SECUNDARIO_LEGACY = '#555555'
+const FUENTE_TITULO_LEGACY = 'eb-garamond'
+const FUENTE_CUERPO_LEGACY = 'jetbrains-mono'
 
-export function resolverTemaCarta(opciones, { restauranteAcento } = {}) {
+export function resolverTemaCarta(opciones, { restauranteAcento, restauranteFondo } = {}) {
   const op = (opciones && typeof opciones === 'object') ? opciones : {}
   const plantilla = obtenerPlantilla(op.plantilla)
 
-  // Fuentes: 'actual' significa "la de la plantilla si hay, si no legacy".
-  // Cualquier id del catálogo gana. El normalizador ya validó contra el
-  // catálogo de ids, por lo que aquí asumimos que vienen limpios.
-  const fuenteTitulo = resolverFuente(op.fuente_titulo, plantilla?.fuente_titulo, DEFAULT_FUENTE_TITULO_LEGACY)
-  const fuenteCuerpo = resolverFuente(op.fuente_cuerpo, plantilla?.fuente_cuerpo, DEFAULT_FUENTE_CUERPO_LEGACY)
+  // ── Rama 1: legacy (plantilla=null) ────────────────────────────────
+  if (!plantilla) {
+    const fondo = normalizarHex(restauranteFondo) || FONDO_LEGACY
+    const acento = normalizarHex(op.color_acento)
+      || normalizarHex(restauranteAcento)
+      || ACENTO_LEGACY
+    return armarResultado({
+      plantillaId: null,
+      tipoPlantilla: 'legacy',
+      fondo,
+      colorTexto: colorTextoSegunFondo(fondo),
+      acento,
+      textoSecundario: normalizarHex(op.color_texto_secundario) || TEXTO_SECUNDARIO_LEGACY,
+      fuenteTitulo: FUENTE_TITULO_LEGACY,
+      fuenteCuerpo: FUENTE_CUERPO_LEGACY,
+      separadorSeccion: 'linea-fina',
+      fondoProvieneDePlantilla: false,
+    })
+  }
 
-  // Acento: override explícito > plantilla > legacy (columna restaurante)
-  // > default dorado.
+  // ── Rama 2: clasica (legacy_proxy) ─────────────────────────────────
+  // Delega en las columnas del restaurante. Ignora overrides de color
+  // y de texto_secundario para garantizar "clasica === legacy".
+  if (plantilla.tipo === 'legacy_proxy') {
+    const fondo = normalizarHex(restauranteFondo) || FONDO_LEGACY
+    const acento = normalizarHex(restauranteAcento) || ACENTO_LEGACY
+    return armarResultado({
+      plantillaId: plantilla.id,
+      tipoPlantilla: 'legacy_proxy',
+      fondo,
+      colorTexto: colorTextoSegunFondo(fondo),
+      acento,
+      textoSecundario: TEXTO_SECUNDARIO_LEGACY,
+      fuenteTitulo: plantilla.fuente_titulo,
+      fuenteCuerpo: plantilla.fuente_cuerpo,
+      separadorSeccion: plantilla.separador_seccion,
+      fondoProvieneDePlantilla: false,
+    })
+  }
+
+  // ── Rama 3: fija (papel/bodega/moderna) ────────────────────────────
+  // Todo viene del preset. Overrides se ignoran (el editor desactiva
+  // los controles correspondientes).
+  if (plantilla.tipo === 'fija') {
+    return armarResultado({
+      plantillaId: plantilla.id,
+      tipoPlantilla: 'fija',
+      fondo: plantilla.fondo,
+      colorTexto: plantilla.color_texto,
+      acento: plantilla.color_acento,
+      textoSecundario: plantilla.color_texto_secundario,
+      fuenteTitulo: plantilla.fuente_titulo,
+      fuenteCuerpo: plantilla.fuente_cuerpo,
+      separadorSeccion: plantilla.separador_seccion,
+      fondoProvieneDePlantilla: true,
+    })
+  }
+
+  // ── Rama 4: personalizada ──────────────────────────────────────────
+  // fondo = columna del restaurante (editable desde Identidad).
+  // acento + texto_secundario + fuentes = overrides en opciones.
+  const fondo = normalizarHex(restauranteFondo) || FONDO_LEGACY
   const acento = normalizarHex(op.color_acento)
-    || plantilla?.color_acento
     || normalizarHex(restauranteAcento)
-    || DEFAULT_ACENTO_LEGACY
-
-  // Acento_texto: el mismo acento si pasa el umbral; si no, versión
-  // oscurecida que mantiene el matiz (ver cartaPdfColor.js).
-  const acentoTexto = oscurecerParaContraste(acento, UMBRAL_CONTRASTE_ACENTO)
-
-  // Texto secundario (línea 2): override > plantilla > neutro.
-  const textoSecundario = normalizarHex(op.color_texto_secundario)
-    || plantilla?.color_texto_secundario
-    || DEFAULT_TEXTO_SECUNDARIO
-
-  const separadorSeccion = plantilla?.separador_seccion || 'linea-fina'
-
-  return {
-    plantillaId: plantilla?.id || null,
-    separadorSeccion,
-    fuenteTitulo,
-    fuenteCuerpo,
+    || ACENTO_LEGACY
+  return armarResultado({
+    plantillaId: plantilla.id,
+    tipoPlantilla: 'personalizada',
+    fondo,
+    colorTexto: colorTextoSegunFondo(fondo),
     acento,
+    textoSecundario: normalizarHex(op.color_texto_secundario) || TEXTO_SECUNDARIO_LEGACY,
+    fuenteTitulo: op.fuente_titulo === 'actual' || !op.fuente_titulo
+      ? FUENTE_TITULO_LEGACY : op.fuente_titulo,
+    fuenteCuerpo: op.fuente_cuerpo === 'actual' || !op.fuente_cuerpo
+      ? FUENTE_CUERPO_LEGACY : op.fuente_cuerpo,
+    separadorSeccion: 'linea-fina',
+    fondoProvieneDePlantilla: false,
+  })
+}
+
+function armarResultado(base) {
+  // `acentoTexto`: versión oscurecida si contraste del acento contra el
+  // FONDO (no contra blanco) baja de 3:1. Para fondo oscuro, los acentos
+  // claros ya cumplen; para fondo claro con acento claro hacemos oscurecer.
+  // Nota: oscurecerParaContraste mantiene el matiz (H) y baja L hasta
+  // alcanzar el ratio contra BLANCO; para fondo oscuro no aplica (el
+  // acento se mantiene). Usamos el helper existente con umbral 3.
+  const contrasteAcento = contrasteEntre(base.acento, base.fondo)
+  let acentoTexto = base.acento
+  if (contrasteAcento !== null && contrasteAcento < UMBRAL_CONTRASTE_ACENTO) {
+    // Si el fondo es claro, oscurecerParaContraste (que trabaja contra
+    // blanco) nos da un color más oscuro que suele cumplir 3:1 sobre
+    // blanco y, por consiguiente, aún mejor contraste sobre papel crema.
+    // Si el fondo es oscuro y el acento también → aclararlo es más
+    // complejo; en las plantillas fijas evitamos ese escenario por
+    // diseño (bodega usa #d9b38c sobre #2a1216 → ~9:1).
+    acentoTexto = oscurecerParaContraste(base.acento, UMBRAL_CONTRASTE_ACENTO)
+  }
+  return {
+    ...base,
     acentoTexto,
-    textoSecundario,
-    // Diagnóstico opcional para la UI: indica si tuvimos que oscurecer.
-    acentoOscurecido: acentoTexto.toLowerCase() !== acento.toLowerCase(),
-    contrasteAcento: contrasteConBlanco(acento),
+    acentoOscurecido: acentoTexto.toLowerCase() !== base.acento.toLowerCase(),
+    contrasteAcento,
   }
-}
-
-function resolverFuente(valorOpcion, valorPreset, fallback) {
-  if (valorOpcion === 'actual' || valorOpcion === undefined || valorOpcion === null) {
-    return valorPreset || fallback
-  }
-  // Ya validado por el normalizador contra CATALOGO_FUENTES_ID.
-  return typeof valorOpcion === 'string' ? valorOpcion : (valorPreset || fallback)
-}
-
-function normalizarHex(hex) {
-  if (typeof hex !== 'string') return null
-  const s = hex.trim().toLowerCase()
-  return /^#[0-9a-f]{6}$/.test(s) ? s : null
 }

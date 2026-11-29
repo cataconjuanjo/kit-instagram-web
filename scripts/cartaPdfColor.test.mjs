@@ -12,6 +12,7 @@ import {
   normalizarHex,
   luminancia,
   contrasteConBlanco,
+  contrasteEntre,
   oscurecerParaContraste,
   UMBRAL_CONTRASTE_ACENTO,
 } from '../app/lib/cartaPdfColor.js'
@@ -48,6 +49,22 @@ test('contrasteConBlanco: 21 para negro, 1 para blanco', () => {
   // Gris medio #808080 ≈ 3.95:1
   const gris = contrasteConBlanco('#808080')
   assert.ok(gris > 3 && gris < 5, `gris = ${gris}`)
+})
+
+test('contrasteEntre: WCAG entre dos colores cualesquiera', () => {
+  assert.equal(contrasteEntre('#000000', '#ffffff'), 21)
+  assert.equal(contrasteEntre('#ffffff', '#000000'), 21)   // simétrico
+  // Papel (#faf6ee) + texto principal (#1f1a17) → debe cumplir AA 4.5:1
+  const papel = contrasteEntre('#1f1a17', '#faf6ee')
+  assert.ok(papel >= 4.5, `papel texto/fondo = ${papel.toFixed(2)}:1`)
+  // Bodega (#2a1216) + texto (#f3e9e1) → debe cumplir AA 4.5:1
+  const bodega = contrasteEntre('#f3e9e1', '#2a1216')
+  assert.ok(bodega >= 4.5, `bodega texto/fondo = ${bodega.toFixed(2)}:1`)
+})
+
+test('contrasteEntre: null en hex inválidos', () => {
+  assert.equal(contrasteEntre('#000', '#ffffff'), null)
+  assert.equal(contrasteEntre('rojo', '#ffffff'), null)
 })
 
 test('oscurecerParaContraste: pasa el acento si ya cumple umbral', () => {

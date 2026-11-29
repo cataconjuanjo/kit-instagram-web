@@ -16,7 +16,7 @@
 
 import { ordenTiposVino, etiquetasTipoVino } from './winePresentation.js'
 import { t } from '../components/cartaImprimible/i18n/index.js'
-import { CATALOGO_PLANTILLAS_ID } from './cartaPdfPlantillas.js'
+import { CATALOGO_PLANTILLAS_ID, esIdLegacyMapeable } from './cartaPdfPlantillas.js'
 import { normalizarHex as normalizarHexColor } from './cartaPdfColor.js'
 
 const PLURALES = etiquetasTipoVino().plural
@@ -371,9 +371,20 @@ export function normalizarOpcionesCartaPdf(raw) {
   // Solo se activa si el raw trae un id válido del catálogo. Cualquier
   // valor inválido → null. El resolver `resolverTemaCarta()` interpreta
   // null como "respeta restaurantes.color_acento + fuentes default".
-  const plantilla = typeof r.plantilla === 'string' && CATALOGO_PLANTILLAS_ID.has(r.plantilla.toLowerCase())
-    ? r.plantilla.toLowerCase()
-    : null
+  //
+  // Migración F1.1: ids del catálogo anterior (minimal/editorial/
+  // mediterranea/moderna-v1) se mapean a 'personalizada' para no
+  // perder la selección. Los overrides (fuentes/acento/texto_secundario)
+  // que el restaurante tuviera guardados se preservan tal cual.
+  let plantilla = null
+  if (typeof r.plantilla === 'string') {
+    const id = r.plantilla.toLowerCase()
+    if (CATALOGO_PLANTILLAS_ID.has(id)) {
+      plantilla = id
+    } else if (esIdLegacyMapeable(id)) {
+      plantilla = 'personalizada'
+    }
+  }
 
   // Overrides de color: null si no definidos o inválidos. Se almacena
   // en #RRGGBB minúsculas. `null` significa "usa el valor de la plantilla".

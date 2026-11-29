@@ -71,6 +71,28 @@ export function contrasteConBlanco(hex) {
 }
 
 /**
+ * Contraste WCAG entre dos colores cualesquiera. Devuelve ratio
+ * (1..21) o null si alguno de los dos hex es inválido.
+ *
+ * Fórmula WCAG 2.1:
+ *   (L1 + 0.05) / (L2 + 0.05), con L1 el claro y L2 el oscuro.
+ *
+ * Umbrales que usa la Carta PDF (rediseño F1.1):
+ *   - 4.5:1 para texto normal sobre su fondo (vinos, pie, descripción,
+ *     texto secundario de los vinos).
+ *   - 3:1   para texto grande ≥ 14pt o ≥ 11pt bold (títulos de sección,
+ *     subtítulos de región que son 7.5pt letter-spaced uppercase).
+ *   - El acento como FILETE (border-bottom) no exige contraste.
+ */
+export function contrasteEntre(hexA, hexB) {
+  const la = luminancia(hexA)
+  const lb = luminancia(hexB)
+  if (la === null || lb === null) return null
+  const [L1, L2] = la >= lb ? [la, lb] : [lb, la]
+  return (L1 + 0.05) / (L2 + 0.05)
+}
+
+/**
  * RGB → HSL (todas las componentes en [0,1]).
  */
 function rgbToHsl([r, g, b]) {
