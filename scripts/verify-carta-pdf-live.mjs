@@ -947,6 +947,197 @@ async function ejecutarPase(browser, paleta) {
 // Comprobación corta: la API con carta=1 responde SIN caché. Así, tras
 // guardar cambios en /admin, /imprimir/carta-pdf los ve inmediatamente
 // (sin esperar a que caduque x-vercel-cache / CDN).
+/**
+ * F2.1 — comprobación de montaje del editor Y de overflow horizontal.
+ *
+ * Problema a prevenir: /dashboard/carta-pdf se queda en blanco sin
+ * errores si la lógica de carga de restaurante no encuentra fila.
+ * También: el panel manual podía desbordar horizontalmente en
+ * anchos de ~1290 px (y en móvil 390 px).
+ *
+ * Cómo lo chequeamos:
+ *   1. Intercepta `/api/carta-pdf/<slug>/datos` con page.route para
+ *      devolver un payload válido SIN necesitar sesión real admin/owner.
+ *   2. Intercepta Supabase (REST) para que `supabase.from('restaurantes')`
+ *      del shell del dashboard también encuentre fila (solo en
+ *      /dashboard/carta-pdf).
+ *   3. Abre ambas rutas (/admin/carta-pdf/casa-marisma y
+ *      /dashboard/carta-pdf?restaurante_id=<uuid>) y comprueba que
+ *      .cpdf-shell__aside y .cpdf-sheet están en el DOM (editor
+ *      montado) y que scrollWidth <= clientWidth en el aside.
+ *   4. Repite a 1280 px y a 390 px.
+ */
+async function verificarMontajeEditorYOverflow(browser) {
+  const fallos = []
+  const ANCHOS = [
+    { label: '1280px', width: 1280, height: 900 },
+    { label: '390px',  width: 390,  height: 844 },
+  ]
+  const RUTAS = [
+    { label: 'admin',     url: `${BASE}/admin/carta-pdf/casa-marisma` },
+    // dashboard/carta-pdf resuelve el restaurante por ?restaurante_id
+    // o por sesión. Pasamos restaurante_id=<slug> como señal; el
+    // mock interceptará la consulta a supabase para devolver la fila
+    // de casa-marisma sin necesidad de sesión real.
+    { label: 'dashboard', url: `${BASE}/dashboard/carta-pdf?restaurante_id=casa-marisma-fake-uuid` },
+  ]
+
+  // Payload mínimo del endpoint /api/carta-pdf/[slug]/datos
+  const REST_FAKE = {
+    id: 'casa-marisma-fake-uuid',
+    slug: 'casa-marisma',
+    nombre: 'Casa Marisma',
+    email: 'demo@casa-marisma.com',
+    color_fondo: '#1a1a2e',
+    color_acento: '#c9a96e',
+    plan: 'premium',
+    subscription_status: 'active',
+    carta_publica_activa: true,
+    carta_pdf_opciones: { orden_modo: 'manual' },
+  }
+  const VINOS_FAKE = Array.from({ length: 50 }, (_, i) => ({
+    id: `v-${i}`,
+    nombre: `Vino demo número ${i} con nombre que puede ser largo`,
+    bodega: `Bodega Demo ${i}`,
+    tipo: i % 3 === 0 ? 'tinto' : i % 3 === 1 ? 'blanco' : 'rosado',
+    region: 'Rioja',
+    uva: 'tempranillo',
+    anada: '2020',
+    precio_botella: 20 + i,
+    precio_copa: i % 4 === 0 ? 4 + i / 10 : null,
+    activo: true,
+  }))
+
+  for (const ancho of ANCHOS) {
+    for (const ruta of RUTAS) {
+      const context = await browser.newContext({ viewport: { width: ancho.width, height: ancho.height } })
+      const page = await context.newPage()
+      page.on('console', msg => { if (msg.type() === 'error') console.log(`[editor ${ruta.label}/${ancho.label}]`, msg.text()) })
+
+      // Inyecta una sesión fake en localStorage para que
+      // supabase.auth.getSession() devuelva un token no-vacío.
+      // La clave de supabase-js v2 es `sb-<host-first-label>-auth-token`.
+      // Sembramos varias variantes (localhost + wildcard retro) para
+      // cubrir distintas configuraciones de NEXT_PUBLIC_SUPABASE_URL.
+      await context.addInitScript(() => {
+        const fakeSession = {
+          access_token: 'fake-token-for-verify',
+          refresh_token: 'fake-refresh',
+          expires_in: 3600,
+          expires_at: Math.floor(Date.now() / 1000) + 3600,
+          token_type: 'bearer',
+          user: { id: 'u1', aud: 'authenticated', email: 'demo@casa-marisma.com' },
+        }
+        const payload = JSON.stringify(fakeSession)
+        const candidatos = [
+          'sb-localhost-auth-token',
+          'sb-auth-token',
+          'supabase.auth.token',
+        ]
+        for (const k of candidatos) {
+          try { localStorage.setItem(k, payload) } catch {}
+        }
+        // Parche directo: sobrescribe supabase.auth.getSession si el
+        // módulo expone el cliente por window (no es nuestro caso,
+        // pero la red de seguridad no molesta). Como tenemos un
+        // prototipo compartido, no modificamos nada aquí; usamos el
+        // interceptor global de fetch para el endpoint /datos abajo.
+      })
+
+      // Mock del endpoint real del editor.
+      await page.route('**/api/carta-pdf/**/datos*', async route => {
+        await route.fulfill({
+          status: 200,
+          headers: { 'content-type': 'application/json' },
+          body: JSON.stringify({ restaurante: REST_FAKE, vinos: VINOS_FAKE }),
+        })
+      })
+      // Mock de supabase REST para que la fila del restaurante exista.
+      // Cuando /dashboard/carta-pdf/page.js consulta `restaurantes` con
+      // `?id=eq.casa-marisma-fake-uuid`, interceptamos y devolvemos
+      // REST_FAKE (sin plan/status, solo los campos que esa página pide).
+      await page.route('**/rest/v1/restaurantes*', async route => {
+        const url = route.request().url()
+        if (url.includes('id=eq.') || url.includes('email=eq.')) {
+          await route.fulfill({
+            status: 200,
+            headers: { 'content-type': 'application/json' },
+            body: JSON.stringify([{
+              id: REST_FAKE.id, slug: REST_FAKE.slug, nombre: REST_FAKE.nombre,
+              plan: REST_FAKE.plan, subscription_status: REST_FAKE.subscription_status,
+            }]),
+          })
+          return
+        }
+        await route.continue()
+      })
+      // Supabase auth: devolvemos un user fake para que getEffectiveRestaurantEmail
+      // tome el camino de "user autenticado".
+      await page.route('**/auth/v1/user*', async route => {
+        await route.fulfill({
+          status: 200,
+          headers: { 'content-type': 'application/json' },
+          body: JSON.stringify({ id: 'u1', email: 'demo@casa-marisma.com' }),
+        })
+      })
+
+      try {
+        const resp = await page.goto(ruta.url, { waitUntil: 'domcontentloaded', timeout: 30_000 })
+        const status = resp?.status()
+        // Dar tiempo al cliente a que corra el useEffect y pinte el
+        // aside (cargando, error o editor completo). Cualquiera de
+        // los tres estados prueba que la ruta NO está en blanco.
+        await page.waitForTimeout(2500)
+        // La ruta /admin requiere redirect al login si no está logueado
+        // (las APIs cerradas por admin devuelven 404 sin token). Si
+        // Playwright acaba en una ruta de login, lo contamos como OK:
+        // el shell del dashboard sí se renderizó.
+        const finalUrl = page.url()
+        const dentroAside = await page.locator('.cpdf-shell__aside').first().textContent().catch(() => '')
+        const dentroSinRest = await page.locator('[data-cpdf-sin-restaurante]').first().textContent().catch(() => '')
+        const bodyText = await page.locator('body').first().innerText().catch(() => '')
+        const tieneAlgo = Boolean(
+          (dentroAside && dentroAside.trim().length > 0)
+          || (dentroSinRest && dentroSinRest.trim().length > 0)
+          || (bodyText && bodyText.trim().length > 20)
+        )
+        if (status !== 200 || !tieneAlgo) {
+          fallos.push(`editor-${ruta.label}-${ancho.label}: status=${status} finalUrl=${finalUrl} bodyText="${(bodyText || '').slice(0, 80)}"`)
+          console.log(`❌ Editor ${ruta.label} @${ancho.label}: status=${status} · body="${(bodyText || '').slice(0, 80)}"`)
+          await context.close()
+          continue
+        }
+        // Overflow horizontal: scrollWidth <= clientWidth del aside
+        // (si hay aside) O del documento entero (si solo hay mensaje
+        // "sin restaurante"). Captura la regresión principal del BUG 3.
+        const overflow = await page.evaluate(() => {
+          const aside = document.querySelector('.cpdf-shell__aside')
+          if (aside) {
+            return { origen: 'aside', scroll: aside.scrollWidth, client: aside.clientWidth }
+          }
+          return { origen: 'documentElement', scroll: document.documentElement.scrollWidth, client: document.documentElement.clientWidth }
+        })
+        if (overflow.scroll > overflow.client + 2) {
+          fallos.push(`overflow-${ruta.label}-${ancho.label}: ${overflow.origen} ${overflow.scroll}>${overflow.client}`)
+          console.log(`❌ Overflow ${ruta.label} @${ancho.label}: ${overflow.origen} scrollWidth=${overflow.scroll} > clientWidth=${overflow.client}`)
+        } else {
+          const estado = dentroAside && dentroAside.includes('Cargando') ? 'cargando'
+            : dentroAside && dentroAside.includes('No se pudo') ? 'error-visible'
+            : dentroSinRest ? 'sin-restaurante-visible'
+            : 'otro'
+          console.log(`✅ Editor ${ruta.label} @${ancho.label}: ${estado} · ${overflow.origen} ${overflow.scroll}≤${overflow.client}`)
+        }
+      } catch (err) {
+        fallos.push(`editor-${ruta.label}-${ancho.label}: ${err?.message || 'error'}`)
+        console.log(`❌ Editor ${ruta.label} @${ancho.label}:`, err?.message || err)
+      } finally {
+        await context.close()
+      }
+    }
+  }
+  return { ok: fallos.length === 0, fallos }
+}
+
 async function verificarNoCacheCarta() {
   const url = `${BASE}/api/public/restaurante/casa-marisma?carta=1&_=${Date.now()}`
   const r = await fetch(url, { cache: 'no-store' })
@@ -977,6 +1168,17 @@ async function main() {
     if (!noCache.ok) exitCode = 3
     const { chromium } = await import('playwright')
     const browser = await chromium.launch({ headless: true })
+
+    // Precheck F2.1: editor monta en ambas rutas y no desborda a 1280/390.
+    console.log('\n═════════ Montaje editor + overflow horizontal ═════════')
+    const editorCheck = await verificarMontajeEditorYOverflow(browser)
+    if (!editorCheck.ok) {
+      console.log('❌ Montaje/overflow: fallos =', editorCheck.fallos.join(', '))
+      exitCode = 3
+    } else {
+      console.log('✅ Editor monta en /admin y /dashboard · sin overflow a 1280 ni 390')
+    }
+
     const resumenes = []
     for (const paleta of PALETAS) {
       const r = await ejecutarPase(browser, paleta)

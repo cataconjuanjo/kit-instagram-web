@@ -357,9 +357,26 @@ export function CartaPdfEditor({ slug, volverA = null }) {
     })
   }
 
+  // F2 bugfix: antes hacíamos trim/colapso en cada tecleo, lo que
+  // impedía escribir espacios ("Para empezar" quedaba "Paraempezar").
+  // Ahora guardamos el valor TAL CUAL se teclea (solo truncado a 60),
+  // y el trim + colapso de espacios dobles se aplica en onBlur
+  // (`normalizarTituloSeccion`) y, como defensa en profundidad,
+  // en el normalizador del server al guardar.
   function renombrarSeccion(idSec, titulo) {
-    const limpio = String(titulo || '').replace(/\s+/g, ' ').trim().slice(0, LIMITE_TITULO_SECCION)
-    setSecciones(prev => prev.map(s => s.id === idSec ? { ...s, titulo: limpio } : s))
+    const cortado = String(titulo || '').slice(0, LIMITE_TITULO_SECCION)
+    setSecciones(prev => prev.map(s => s.id === idSec ? { ...s, titulo: cortado } : s))
+  }
+
+  // onBlur: normaliza (trim + colapso + fallback). También lo hace el
+  // normalizador al guardar; aquí es solo UX (que el input "se asiente"
+  // cuando el user salga del campo).
+  function normalizarTituloSeccion(idSec) {
+    setSecciones(prev => prev.map(s => {
+      if (s.id !== idSec) return s
+      const limpio = String(s.titulo || '').replace(/\s+/g, ' ').trim().slice(0, LIMITE_TITULO_SECCION)
+      return { ...s, titulo: limpio || 'Sin título' }
+    }))
   }
 
   function borrarSeccion(idSec) {
@@ -749,15 +766,24 @@ export function CartaPdfEditor({ slug, volverA = null }) {
                 onBuscador={setBuscadorOrden}
                 onCrear={crearSeccionManual}
                 onRenombrar={renombrarSeccion}
+                onRenombrarBlur={normalizarTituloSeccion}
                 onBorrar={borrarSeccion}
                 onMoverSeccion={moverSeccion}
                 onMoverVino={moverVinoDentroSeccion}
                 onMoverVinoA={moverVinoAOtraSeccion}
                 onOrdenarSeccionPor={ordenarSeccionPor}
                 otrosTitulo={opciones.otros_vinos_titulo || TITULO_OTROS_VINOS_DEFAULT}
+                // Bug de espacios: tecleamos tal cual (solo truncado a 60).
+                // El trim/colapso se hace en onBlur y, como red de
+                // seguridad, en el normalizador del server al guardar.
                 onOtrosTitulo={v => setOp('otros_vinos_titulo',
-                  String(v || '').replace(/\s+/g, ' ').trim().slice(0, LIMITE_TITULO_SECCION)
-                  || TITULO_OTROS_VINOS_DEFAULT)}
+                  String(v || '').slice(0, LIMITE_TITULO_SECCION))}
+                onOtrosTituloBlur={() => setOpciones(prev => ({
+                  ...prev,
+                  otros_vinos_titulo:
+                    String(prev.otros_vinos_titulo || '').replace(/\s+/g, ' ').trim().slice(0, LIMITE_TITULO_SECCION)
+                    || TITULO_OTROS_VINOS_DEFAULT,
+                }))}
                 ocultarSinAsignar={!!opciones.ocultar_sin_asignar}
                 onOcultarSinAsignar={v => setOp('ocultar_sin_asignar', !!v)}
               />
@@ -1032,9 +1058,9 @@ function PlantillaCard({ plantilla, activo, onClick, nombrePreview, fondoLegacy,
 // "Mover a…". Accesible por teclado y usable en móvil.
 function ListaManualSecciones({
   secciones, vinos, buscador, onBuscador,
-  onCrear, onRenombrar, onBorrar, onMoverSeccion,
+  onCrear, onRenombrar, onRenombrarBlur, onBorrar, onMoverSeccion,
   onMoverVino, onMoverVinoA, onOrdenarSeccionPor,
-  otrosTitulo, onOtrosTitulo,
+  otrosTitulo, onOtrosTitulo, onOtrosTituloBlur,
   ocultarSinAsignar, onOcultarSinAsignar,
 }) {
   // Resuelve ids a objetos y calcula sin asignar.
@@ -1089,6 +1115,7 @@ function ListaManualSecciones({
               value={sec.titulo}
               maxLength={LIMITE_TITULO_SECCION}
               onChange={e => onRenombrar(sec.id, e.target.value)}
+              onBlur={() => onRenombrarBlur && onRenombrarBlur(sec.id)}
               aria-label="Nombre de la sección"
               className="cpdf-manual__titulo"
             />
@@ -1169,6 +1196,7 @@ function ListaManualSecciones({
             value={otrosTitulo}
             maxLength={LIMITE_TITULO_SECCION}
             onChange={e => onOtrosTitulo(e.target.value)}
+            onBlur={() => onOtrosTituloBlur && onOtrosTituloBlur()}
             aria-label="Título de la sección automática de vinos sin asignar"
           />
           <label className="cpdf-field--check" style={{ marginTop: 6 }}>

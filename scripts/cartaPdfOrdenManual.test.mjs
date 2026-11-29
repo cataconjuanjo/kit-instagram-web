@@ -50,6 +50,32 @@ test('secciones_manual: no array → []', () => {
   }
 })
 
+test('bug-espacios: el normalizador conserva espacios internos simples', () => {
+  // Regresión F2.1: el editor guardaba el valor TAL CUAL se teclea
+  // (solo cortado a 60). El normalizador trim+colapsa al guardar.
+  // "Para empezar" con 1 espacio DEBE preservarse.
+  const r = normalizarSeccionesManual([
+    { id: 'a', titulo: 'Para empezar', vinos: [] },
+  ])
+  assert.equal(r[0].titulo, 'Para empezar')
+})
+
+test('bug-espacios: el normalizador colapsa dobles al guardar', () => {
+  // Si el user teclea doble espacio por error, se colapsa al guardar
+  // (no en cada tecla; eso rompía el input: ver BUG 1).
+  const r = normalizarSeccionesManual([
+    { id: 'a', titulo: 'Para  empezar', vinos: [] },
+  ])
+  assert.equal(r[0].titulo, 'Para empezar')
+})
+
+test('bug-espacios: trim de bordes al guardar', () => {
+  const r = normalizarSeccionesManual([
+    { id: 'a', titulo: '  Para empezar  ', vinos: [] },
+  ])
+  assert.equal(r[0].titulo, 'Para empezar')
+})
+
 test('secciones_manual: titulo se trim/colapsa/corta', () => {
   const r = normalizarSeccionesManual([
     { id: 'a', titulo: '   Mi  Sección  ', vinos: [] },
