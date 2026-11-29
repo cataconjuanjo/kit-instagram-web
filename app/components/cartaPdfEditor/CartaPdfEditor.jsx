@@ -32,6 +32,13 @@ import {
   normalizarOpcionesCartaPdf,
   CATALOGO_POSICIONES_LOGO,
   CATALOGO_POSICIONES_QR,
+  construirSeccionesManualDesdeAutomatico,
+  resolverSeccionesManual,
+  ordenarVinosSeccion,
+  LIMITE_SECCIONES_MANUAL,
+  LIMITE_TITULO_SECCION,
+  TITULO_OTROS_VINOS_DEFAULT,
+  _generarIdSeccion,
 } from '../../lib/cartaPdfUtils'
 import {
   CATALOGO_PLANTILLAS,
@@ -94,6 +101,10 @@ export function CartaPdfEditor({ slug, volverA = null }) {
   // Input hex manual (cadena cruda; la convertimos a opciones.color_acento
   // solo cuando pasa validarHex).
   const [acentoHexInput, setAcentoHexInput] = useState('')
+
+  // F2 — Orden manual: buscador local para filtrar vinos y scroll a
+  // ellos. Se guarda en estado para no reiniciar al reordenar.
+  const [buscadorOrden, setBuscadorOrden] = useState('')
 
   // ── Carga inicial vía API (owner o admin + editor_carta) ──────────────
   useEffect(() => {
@@ -312,6 +323,112 @@ export function CartaPdfEditor({ slug, volverA = null }) {
     } finally {
       setExtrayendoPaleta(false)
     }
+  }
+
+  // ── Orden manual (F2): handlers de secciones y vinos ───────────────
+  function setSecciones(fn) {
+    setOpciones(prev => ({
+      ...prev,
+      secciones_manual: typeof fn === 'function' ? fn(prev.secciones_manual || []) : fn,
+    }))
+  }
+
+  function pasarAOrdenAutomatico() {
+    setOpciones(prev => ({ ...prev, orden_modo: 'automatico' }))
+  }
+
+  function pasarAOrdenManual(precargar = false) {
+    setOpciones(prev => {
+      const siguiente = { ...prev, orden_modo: 'manual' }
+      // Precargar desde el agrupado automático actual si el user lo pide
+      // o si llega vacío (comodidad al estrenar el modo).
+      if (precargar || !(prev.secciones_manual && prev.secciones_manual.length > 0)) {
+        // `secciones` vive en el scope del componente (agruparVinosPorSeccion).
+        siguiente.secciones_manual = construirSeccionesManualDesdeAutomatico(secciones)
+      }
+      return siguiente
+    })
+  }
+
+  function crearSeccionManual() {
+    setSecciones(prev => {
+      if (prev.length >= LIMITE_SECCIONES_MANUAL) return prev
+      return [...prev, { id: _generarIdSeccion('sec'), titulo: 'Nueva sección', vinos: [] }]
+    })
+  }
+
+  // F2 bugfix: antes hacíamos trim/colapso en cada tecleo, lo que
+  // impedía escribir espacios ("Para empezar" quedaba "Paraempezar").
+  // Ahora guardamos el valor TAL CUAL se teclea (solo truncado a 60),
+  // y el trim + colapso de espacios dobles se aplica en onBlur
+  // (`normalizarTituloSeccion`) y, como defensa en profundidad,
+  // en el normalizador del server al guardar.
+  function renombrarSeccion(idSec, titulo) {
+    const cortado = String(titulo || '').slice(0, LIMITE_TITULO_SECCION)
+    setSecciones(prev => prev.map(s => s.id === idSec ? { ...s, titulo: cortado } : s))
+  }
+
+  // onBlur: normaliza (trim + colapso + fallback). También lo hace el
+  // normalizador al guardar; aquí es solo UX (que el input "se asiente"
+  // cuando el user salga del campo).
+  function normalizarTituloSeccion(idSec) {
+    setSecciones(prev => prev.map(s => {
+      if (s.id !== idSec) return s
+      const limpio = String(s.titulo || '').replace(/\s+/g, ' ').trim().slice(0, LIMITE_TITULO_SECCION)
+      return { ...s, titulo: limpio || 'Sin título' }
+    }))
+  }
+
+  function borrarSeccion(idSec) {
+    // Los vinos de la sección quedan "sin asignar" (el render los mete en
+    // "Otros vinos" al final automáticamente, o los oculta si el user
+    // activó ocultar_sin_asignar).
+    setSecciones(prev => prev.filter(s => s.id !== idSec))
+  }
+
+  function moverSeccion(idSec, delta) {
+    setSecciones(prev => {
+      const idx = prev.findIndex(s => s.id === idSec)
+      const j = idx + delta
+      if (idx < 0 || j < 0 || j >= prev.length) return prev
+      const next = [...prev]
+      ;[next[idx], next[j]] = [next[j], next[idx]]
+      return next
+    })
+  }
+
+  function moverVinoDentroSeccion(idSec, vinoId, delta) {
+    setSecciones(prev => prev.map(s => {
+      if (s.id !== idSec) return s
+      const i = s.vinos.indexOf(vinoId)
+      const j = i + delta
+      if (i < 0 || j < 0 || j >= s.vinos.length) return s
+      const vinos = [...s.vinos]
+      ;[vinos[i], vinos[j]] = [vinos[j], vinos[i]]
+      return { ...s, vinos }
+    }))
+  }
+
+  function moverVinoAOtraSeccion(vinoId, idSeccionDestino) {
+    setSecciones(prev => {
+      // Quítalo de donde esté.
+      const next = prev.map(s => ({ ...s, vinos: s.vinos.filter(v => v !== vinoId) }))
+      if (idSeccionDestino === '__sin_asignar__') return next
+      const idx = next.findIndex(s => s.id === idSeccionDestino)
+      if (idx < 0) return next
+      next[idx] = { ...next[idx], vinos: [...next[idx].vinos, vinoId] }
+      return next
+    })
+  }
+
+  function ordenarSeccionPor(idSec, criterio) {
+    // Acción puntual: reordena una sola vez. Después sigue siendo manual.
+    setSecciones(prev => prev.map(s => {
+      if (s.id !== idSec) return s
+      const resueltos = s.vinos.map(vid => vinos.find(v => v.id === vid)).filter(Boolean)
+      const { lista } = ordenarVinosSeccion(resueltos, criterio, 'precio_asc')
+      return { ...s, vinos: lista.map(v => v.id) }
+    }))
   }
 
   async function guardar() {
@@ -608,9 +725,82 @@ export function CartaPdfEditor({ slug, volverA = null }) {
         </details>
 
         <details className="cpdf-panel">
-          <summary>Orden y agrupación</summary>
+          <summary>Orden y secciones</summary>
           <div className="cpdf-field">
-            <label htmlFor="cpdf-orden">Orden dentro de cada sección</label>
+            <label>Modo de orden</label>
+            <div className="cpdf-radio-row">
+              <label className="cpdf-field--check">
+                <input type="radio" name="cpdf-orden-modo"
+                  checked={opciones.orden_modo !== 'manual'}
+                  onChange={pasarAOrdenAutomatico} />
+                Automático <span className="cpdf-sub">(por tipo)</span>
+              </label>
+              <label className="cpdf-field--check">
+                <input type="radio" name="cpdf-orden-modo"
+                  checked={opciones.orden_modo === 'manual'}
+                  onChange={() => pasarAOrdenManual(false)} />
+                Manual <span className="cpdf-sub">(tus secciones)</span>
+              </label>
+            </div>
+          </div>
+
+          {opciones.orden_modo === 'manual' && (
+            <>
+              {(!opciones.secciones_manual || opciones.secciones_manual.length === 0) && (
+                <div className="cpdf-field">
+                  <button type="button" className="cpdf-btn cpdf-btn--ghost"
+                    onClick={() => pasarAOrdenManual(true)}>
+                    Crear secciones desde el orden actual
+                  </button>
+                  <p className="cpdf-sub" style={{ fontSize: 11, marginTop: 4 }}>
+                    Pre-carga una sección por tipo (tintos, blancos…) con los
+                    vinos en el orden automático. Luego lo ajustas a mano.
+                  </p>
+                </div>
+              )}
+
+              <ListaManualSecciones
+                secciones={opciones.secciones_manual || []}
+                vinos={vinos}
+                buscador={buscadorOrden}
+                onBuscador={setBuscadorOrden}
+                onCrear={crearSeccionManual}
+                onRenombrar={renombrarSeccion}
+                onRenombrarBlur={normalizarTituloSeccion}
+                onBorrar={borrarSeccion}
+                onMoverSeccion={moverSeccion}
+                onMoverVino={moverVinoDentroSeccion}
+                onMoverVinoA={moverVinoAOtraSeccion}
+                onOrdenarSeccionPor={ordenarSeccionPor}
+                otrosTitulo={opciones.otros_vinos_titulo || TITULO_OTROS_VINOS_DEFAULT}
+                // Bug de espacios: tecleamos tal cual (solo truncado a 60).
+                // El trim/colapso se hace en onBlur y, como red de
+                // seguridad, en el normalizador del server al guardar.
+                onOtrosTitulo={v => setOp('otros_vinos_titulo',
+                  String(v || '').slice(0, LIMITE_TITULO_SECCION))}
+                onOtrosTituloBlur={() => setOpciones(prev => ({
+                  ...prev,
+                  otros_vinos_titulo:
+                    String(prev.otros_vinos_titulo || '').replace(/\s+/g, ' ').trim().slice(0, LIMITE_TITULO_SECCION)
+                    || TITULO_OTROS_VINOS_DEFAULT,
+                }))}
+                ocultarSinAsignar={!!opciones.ocultar_sin_asignar}
+                onOcultarSinAsignar={v => setOp('ocultar_sin_asignar', !!v)}
+              />
+            </>
+          )}
+
+          {/* Controles automáticos: siempre visibles, pero deshabilitados y
+              con nota cuando orden_modo='manual' (la sección manual no
+              aplica orden_vinos/orden_secundario/subtitulos_region
+              dentro de las secciones; solo el bloque "Otros vinos"). */}
+          <div className="cpdf-field" style={{ marginTop: 10 }}>
+            <label htmlFor="cpdf-orden">
+              Orden dentro de cada sección{' '}
+              {opciones.orden_modo === 'manual' && (
+                <span className="cpdf-sub">(solo aplica a "Otros vinos")</span>
+              )}
+            </label>
             <select id="cpdf-orden" value={opciones.orden_vinos}
               onChange={e => {
                 const v = e.target.value
@@ -638,9 +828,14 @@ export function CartaPdfEditor({ slug, volverA = null }) {
                 </select>
               </div>
               <label className="cpdf-field--check">
-                <input type="checkbox" checked={opciones.subtitulos_region}
+                <input type="checkbox"
+                  checked={opciones.subtitulos_region}
+                  disabled={opciones.orden_modo === 'manual'}
                   onChange={e => setOp('subtitulos_region', e.target.checked)} />
                 Mostrar subtítulo de región
+                {opciones.orden_modo === 'manual' && (
+                  <span className="cpdf-sub"> (no aplica en manual)</span>
+                )}
               </label>
             </>
           )}
@@ -855,6 +1050,204 @@ function PlantillaCard({ plantilla, activo, onClick, nombrePreview, fondoLegacy,
       </span>
       <span className="cpdf-plantilla-card__label">{plantilla.label}</span>
     </button>
+  )
+}
+
+// ── F2 — Orden manual: UI de secciones ──────────────────────────────
+// Sin librería de drag-and-drop: botones subir/bajar + desplegable
+// "Mover a…". Accesible por teclado y usable en móvil.
+function ListaManualSecciones({
+  secciones, vinos, buscador, onBuscador,
+  onCrear, onRenombrar, onRenombrarBlur, onBorrar, onMoverSeccion,
+  onMoverVino, onMoverVinoA, onOrdenarSeccionPor,
+  otrosTitulo, onOtrosTitulo, onOtrosTituloBlur,
+  ocultarSinAsignar, onOcultarSinAsignar,
+}) {
+  // Resuelve ids a objetos y calcula sin asignar.
+  const { secciones: seccionesResueltas, vinosSinAsignar, idsHuerfanos } = useMemo(
+    () => resolverSeccionesManual(vinos, secciones),
+    [vinos, secciones]
+  )
+  const filtra = v => {
+    if (!buscador) return true
+    const q = buscador.toLowerCase()
+    return (
+      String(v.nombre || '').toLowerCase().includes(q)
+      || String(v.bodega || '').toLowerCase().includes(q)
+      || String(v.region || '').toLowerCase().includes(q)
+    )
+  }
+  const totalEnSecciones = seccionesResueltas.reduce((n, s) => n + s.vinos.length, 0)
+
+  return (
+    <div className="cpdf-manual">
+      <div className="cpdf-field">
+        <input
+          type="search"
+          placeholder="Buscar vino, bodega o región…"
+          value={buscador}
+          onChange={e => onBuscador(e.target.value)}
+          aria-label="Buscar vinos en el orden manual"
+        />
+      </div>
+
+      <div className="cpdf-manual__toolbar">
+        <button type="button" className="cpdf-btn cpdf-btn--ghost" onClick={onCrear}>
+          + Añadir sección
+        </button>
+        <span className="cpdf-sub" style={{ fontSize: 11 }}>
+          {secciones.length}/{LIMITE_SECCIONES_MANUAL} secciones · {totalEnSecciones}/{vinos.length} vinos asignados
+        </span>
+      </div>
+
+      {idsHuerfanos.length > 0 && (
+        <div className="cpdf-contrast-warn" style={{ marginTop: 6 }}>
+          {idsHuerfanos.length} vino{idsHuerfanos.length > 1 ? 's' : ''} guardado{idsHuerfanos.length > 1 ? 's' : ''} ya no exist{idsHuerfanos.length > 1 ? 'en' : 'e'} o no está{idsHuerfanos.length > 1 ? 'n' : ''} visible{idsHuerfanos.length > 1 ? 's' : ''}. Se ignora{idsHuerfanos.length > 1 ? 'n' : ''} en el PDF.
+        </div>
+      )}
+
+      {seccionesResueltas.map((sec, idxSec) => (
+        <fieldset key={sec.id} className="cpdf-manual__seccion">
+          <legend>Sección {idxSec + 1}</legend>
+          <div className="cpdf-manual__sec-head">
+            <input
+              type="text"
+              value={sec.titulo}
+              maxLength={LIMITE_TITULO_SECCION}
+              onChange={e => onRenombrar(sec.id, e.target.value)}
+              onBlur={() => onRenombrarBlur && onRenombrarBlur(sec.id)}
+              aria-label="Nombre de la sección"
+              className="cpdf-manual__titulo"
+            />
+            <div className="cpdf-manual__sec-actions">
+              <button type="button" aria-label="Subir sección"
+                onClick={() => onMoverSeccion(sec.id, -1)}
+                disabled={idxSec === 0}>↑</button>
+              <button type="button" aria-label="Bajar sección"
+                onClick={() => onMoverSeccion(sec.id, +1)}
+                disabled={idxSec === seccionesResueltas.length - 1}>↓</button>
+              <select
+                aria-label="Ordenar esta sección por…"
+                value=""
+                onChange={e => {
+                  if (!e.target.value) return
+                  onOrdenarSeccionPor(sec.id, e.target.value)
+                  e.target.value = ''
+                }}
+              >
+                <option value="">Ordenar por…</option>
+                <option value="alfabetico">Nombre</option>
+                <option value="precio_asc">Precio</option>
+                <option value="region">Región / DO</option>
+                <option value="anada">Añada (más nuevas)</option>
+              </select>
+              <button type="button" className="cpdf-manual__borrar"
+                onClick={() => onBorrar(sec.id)}>Borrar</button>
+            </div>
+          </div>
+          <ul className="cpdf-manual__vinos">
+            {sec.vinos.filter(filtra).map((v, i) => (
+              <li key={v.id} className="cpdf-manual__vino">
+                <span className="cpdf-manual__vino-nombre">
+                  {v.nombre}
+                  {v.bodega ? <span className="cpdf-sub"> · {v.bodega}</span> : null}
+                </span>
+                <span className="cpdf-manual__vino-actions">
+                  <button type="button" aria-label="Subir vino"
+                    onClick={() => onMoverVino(sec.id, v.id, -1)}
+                    disabled={i === 0 || !!buscador}>↑</button>
+                  <button type="button" aria-label="Bajar vino"
+                    onClick={() => onMoverVino(sec.id, v.id, +1)}
+                    disabled={i === sec.vinos.length - 1 || !!buscador}>↓</button>
+                  <select
+                    aria-label="Mover a otra sección"
+                    value=""
+                    onChange={e => {
+                      if (!e.target.value) return
+                      onMoverVinoA(v.id, e.target.value)
+                      e.target.value = ''
+                    }}
+                  >
+                    <option value="">Mover a…</option>
+                    {seccionesResueltas
+                      .filter(s => s.id !== sec.id)
+                      .map(s => <option key={s.id} value={s.id}>{s.titulo}</option>)}
+                    <option value="__sin_asignar__">— Sin asignar</option>
+                  </select>
+                </span>
+              </li>
+            ))}
+            {sec.vinos.length === 0 && (
+              <li className="cpdf-sub" style={{ fontSize: 11, padding: '4px 6px' }}>
+                Sección vacía — no se imprimirá hasta que añadas vinos.
+              </li>
+            )}
+          </ul>
+        </fieldset>
+      ))}
+
+      {/* Sección virtual: vinos sin asignar */}
+      <fieldset className="cpdf-manual__seccion cpdf-manual__seccion--otros">
+        <legend>Sin asignar → «{otrosTitulo}»</legend>
+        <div className="cpdf-field">
+          <label>Nombre del bloque final</label>
+          <input
+            type="text"
+            value={otrosTitulo}
+            maxLength={LIMITE_TITULO_SECCION}
+            onChange={e => onOtrosTitulo(e.target.value)}
+            onBlur={() => onOtrosTituloBlur && onOtrosTituloBlur()}
+            aria-label="Título de la sección automática de vinos sin asignar"
+          />
+          <label className="cpdf-field--check" style={{ marginTop: 6 }}>
+            <input type="checkbox" checked={ocultarSinAsignar}
+              onChange={e => onOcultarSinAsignar(e.target.checked)} />
+            Ocultar vinos sin asignar
+          </label>
+          {ocultarSinAsignar && vinosSinAsignar.length > 0 && (
+            <div className="cpdf-contrast-warn" style={{ marginTop: 4 }}>
+              {vinosSinAsignar.length} vino{vinosSinAsignar.length > 1 ? 's' : ''} sin asignar NO aparecerá{vinosSinAsignar.length > 1 ? 'n' : ''} en la carta.
+            </div>
+          )}
+        </div>
+        <ul className="cpdf-manual__vinos">
+          {vinosSinAsignar.filter(filtra).map(v => (
+            <li key={v.id} className="cpdf-manual__vino">
+              <span className="cpdf-manual__vino-nombre">
+                {v.nombre}
+                {v.bodega ? <span className="cpdf-sub"> · {v.bodega}</span> : null}
+              </span>
+              <span className="cpdf-manual__vino-actions">
+                {seccionesResueltas.length > 0 ? (
+                  <select
+                    aria-label="Mover a sección"
+                    value=""
+                    onChange={e => {
+                      if (!e.target.value) return
+                      onMoverVinoA(v.id, e.target.value)
+                      e.target.value = ''
+                    }}
+                  >
+                    <option value="">Mover a…</option>
+                    {seccionesResueltas.map(s =>
+                      <option key={s.id} value={s.id}>{s.titulo}</option>)}
+                  </select>
+                ) : (
+                  <span className="cpdf-sub" style={{ fontSize: 11 }}>
+                    Crea primero una sección
+                  </span>
+                )}
+              </span>
+            </li>
+          ))}
+          {vinosSinAsignar.length === 0 && (
+            <li className="cpdf-sub" style={{ fontSize: 11, padding: '4px 6px' }}>
+              Todos los vinos están asignados.
+            </li>
+          )}
+        </ul>
+      </fieldset>
+    </div>
   )
 }
 

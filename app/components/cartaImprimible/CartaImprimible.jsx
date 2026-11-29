@@ -17,6 +17,7 @@ import { useEffect, useMemo, useState } from 'react'
 import {
   formatearPrecioPdf, lineaOrigenVino, ordenarVinosSeccion, extraerSeccionCopa,
   notaIvaParaPie, colorTextoSegunFondo, ratioContraste,
+  resolverSeccionesManual, TITULO_OTROS_VINOS_DEFAULT,
 } from '../../lib/cartaPdfUtils'
 import { resolverTemaCarta } from '../../lib/cartaPdfTema.js'
 import { stackFuente, factorAnchoFuente } from './fonts.js'
@@ -60,32 +61,97 @@ export function CartaImprimible({ restaurante, secciones, config }) {
     return map
   }, [logos])
 
-  // Ordenar y agrupar vinos según opciones
+  // Ordenar y agrupar vinos según opciones.
+  //
+  // Modo 'automatico' (default): comportamiento original — agrupa por
+  // tipo, aplica orden_vinos/orden_secundario y copa_modo.
+  //
+  // Modo 'manual' (F2): usa opciones.secciones_manual tal cual (orden
+  // de secciones + orden de vinos dentro). Vinos no asignados caen en
+  // una sección final "Otros vinos" con el orden automático actual.
+  // `opciones.ocultar_sin_asignar=true` excluye ese bloque final.
+  //
+  // copa_modo en modo manual: SE RESPETA la misma semántica que en
+  // automático. Si copa_modo='seccion' o 'ambos', se extrae una
+  // sección virtual "Por copa" al principio (con TODOS los vinos que
+  // tengan precio_copa>0, estén asignados o no); en 'seccion' además
+  // se quitan esos ids de cualquier sección manual para evitar
+  // duplicados. Decisión documentada en el commit.
   const seccionesRenderizables = useMemo(() => {
     const todosLosVinos = secciones.flatMap(s => s.vinos)
     const { seccionCopa, idsExcluir } = extraerSeccionCopa(todosLosVinos, opciones.copa_modo)
+    const modoManual = opciones.orden_modo === 'manual'
 
-    const procesadas = secciones.map(sec => {
-      const vinosFiltrados = sec.vinos.filter(v => !idsExcluir.has(v.id))
-      const { lista, grupos } = ordenarVinosSeccion(
-        vinosFiltrados,
-        opciones.orden_vinos || 'alfabetico',
-        opciones.orden_secundario || 'precio_asc'
+    let seccionesBase = []
+
+    if (modoManual) {
+      // Resuelve ids → objetos. Los huérfanos (vinos borrados o no
+      // visibles) se descartan sin error.
+      const { secciones: manualResueltas, vinosSinAsignar } = resolverSeccionesManual(
+        todosLosVinos,
+        opciones.secciones_manual || []
       )
-      return { ...sec, vinos: lista, grupos }
-    }).filter(sec => sec.vinos.length > 0)
+      // Aplicar idsExcluir (copa_modo='seccion') DENTRO de cada sección
+      // manual, igual que en automático.
+      seccionesBase = manualResueltas.map((sec, i) => ({
+        tipo: sec.id || `manual-${i}`,
+        label: sec.titulo,
+        vinos: sec.vinos.filter(v => !idsExcluir.has(v.id)),
+        grupos: null,
+        esManual: true,
+      }))
+      // Bloque "Otros vinos" al final (orden automático). También filtra
+      // copa.
+      if (!opciones.ocultar_sin_asignar) {
+        const sinAsignarFiltrados = vinosSinAsignar.filter(v => !idsExcluir.has(v.id))
+        if (sinAsignarFiltrados.length > 0) {
+          const { lista } = ordenarVinosSeccion(
+            sinAsignarFiltrados,
+            opciones.orden_vinos || 'alfabetico',
+            opciones.orden_secundario || 'precio_asc'
+          )
+          seccionesBase.push({
+            tipo: '__otros_vinos__',
+            label: opciones.otros_vinos_titulo || TITULO_OTROS_VINOS_DEFAULT,
+            vinos: lista,
+            grupos: null,
+            esManual: true,
+            esOtros: true,
+          })
+        }
+      }
+      // Secciones vacías no se imprimen (brief).
+      seccionesBase = seccionesBase.filter(sec => sec.vinos.length > 0)
+    } else {
+      // Modo automático: comportamiento original intacto.
+      seccionesBase = secciones.map(sec => {
+        const vinosFiltrados = sec.vinos.filter(v => !idsExcluir.has(v.id))
+        const { lista, grupos } = ordenarVinosSeccion(
+          vinosFiltrados,
+          opciones.orden_vinos || 'alfabetico',
+          opciones.orden_secundario || 'precio_asc'
+        )
+        return { ...sec, vinos: lista, grupos }
+      }).filter(sec => sec.vinos.length > 0)
+    }
 
-    // "Por copa" al principio (como sección virtual)
+    // "Por copa" al principio (como sección virtual): misma lógica en
+    // ambos modos.
     if (seccionCopa) {
       const { lista: copaOrdenada } = ordenarVinosSeccion(
         seccionCopa.vinos,
         opciones.orden_vinos || 'alfabetico',
         opciones.orden_secundario || 'precio_asc'
       )
-      return [{ ...seccionCopa, vinos: copaOrdenada, grupos: null, esCopa: true }, ...procesadas]
+      return [{ ...seccionCopa, vinos: copaOrdenada, grupos: null, esCopa: true }, ...seccionesBase]
     }
-    return procesadas
-  }, [secciones, opciones.copa_modo, opciones.orden_vinos, opciones.orden_secundario])
+    return seccionesBase
+  }, [
+    secciones, opciones.copa_modo,
+    opciones.orden_vinos, opciones.orden_secundario,
+    opciones.orden_modo, opciones.secciones_manual,
+    opciones.ocultar_sin_asignar, opciones.otros_vinos_titulo,
+  ])
 
   const totalVinos = seccionesRenderizables.reduce((n, s) => n + s.vinos.length, 0)
   const densidadForzada = opciones.densidad_forzada || 'auto'
@@ -273,8 +339,14 @@ export function CartaImprimible({ restaurante, secciones, config }) {
                     copaModo={copaModo}
                     sinEuro={sinEuro}
                     incluirBodegaAnada={!!config.carta_incluir_bodega_anada}
+                    // En modo manual los subtítulos de región no aplican
+                    // (el orden es el que el usuario define; agrupar por
+                    // región rompería la manualidad). Solo el bloque
+                    // "Otros vinos" sigue siendo automático pero tampoco
+                    // muestra sub-cabeceras para mantener coherencia visual.
                     subtitulosRegion={!!opciones.subtitulos_region
-                      && (opciones.orden_vinos === 'region')}
+                      && (opciones.orden_vinos === 'region')
+                      && opciones.orden_modo !== 'manual'}
                   />
                 ))}
 

@@ -314,3 +314,150 @@
 @media (max-width: 480px) {
   .cpdf-plantilla-grid { grid-template-columns: 1fr; }
 }
+
+/* ── F2 — Orden manual: panel de secciones y vinos ──────────────────
+ * Diseño vertical, botones chicos (subir/bajar/mover a…) para que
+ * funcione también en móvil. Sin librería DnD: el reordenado es por
+ * botones, accesible por teclado.
+ * ───────────────────────────────────────────────────────────────────── */
+
+.cpdf-radio-row {
+  display: flex;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+.cpdf-radio-row .cpdf-field--check {
+  margin-bottom: 0;
+}
+
+.cpdf-manual {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin-top: 6px;
+}
+.cpdf-manual__toolbar {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  min-width: 0;
+}
+.cpdf-manual__toolbar > * { min-width: 0; }
+/* El buscador del panel manual ocupa todo el ancho (evita que el
+ * aside estrecho corte el input "Buscar vino, bodega o región…"). */
+.cpdf-manual > .cpdf-field > input[type="search"] {
+  width: 100%;
+  box-sizing: border-box;
+}
+
+.cpdf-manual__seccion {
+  border: 1px solid #e3e5e8;
+  border-radius: 6px;
+  padding: 8px;
+  margin: 0;
+}
+.cpdf-manual__seccion legend {
+  font-size: 10px;
+  color: #666;
+  padding: 0 4px;
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+}
+.cpdf-manual__seccion--otros {
+  background: #f8f8f6;
+}
+
+/* Cabecera de sección: título a ANCHO COMPLETO en una fila, acciones
+ * en la siguiente con flex-wrap. Esto evita el desbordamiento del
+ * aside estrecho (~280px útiles) cuando el título es largo. */
+.cpdf-manual__sec-head {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin-bottom: 6px;
+  min-width: 0;
+}
+.cpdf-manual__titulo {
+  display: block;
+  width: 100%;
+  box-sizing: border-box;
+  min-width: 0;
+  padding: 4px 8px;
+  border: 1px solid #cfd1d5;
+  border-radius: 4px;
+  font-size: 13px;
+  font-weight: 600;
+  font-family: inherit;
+}
+.cpdf-manual__sec-actions {
+  display: flex;
+  gap: 4px;
+  align-items: center;
+  flex-wrap: wrap;
+  min-width: 0;
+}
+.cpdf-manual__sec-actions button,
+.cpdf-manual__sec-actions select {
+  font-size: 11px;
+  padding: 3px 8px;
+  border: 1px solid #cfd1d5;
+  background: #fff;
+  border-radius: 4px;
+  cursor: pointer;
+  font-family: inherit;
+  max-width: 100%;
+}
+.cpdf-manual__sec-actions button:disabled { opacity: 0.4; cursor: not-allowed; }
+.cpdf-manual__borrar {
+  color: #a3261f;
+}
+
+.cpdf-manual__vinos {
+  list-style: none;
+  padding: 0;
+  margin: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+/* Filas de vino: nombre en su propia línea con wrap (sin truncar),
+ * acciones debajo en una fila con flex-wrap. Así el nombre se lee
+ * entero y los controles quedan visibles aun en 280px de ancho. */
+.cpdf-manual__vino {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 4px 6px;
+  border-radius: 4px;
+  background: #fff;
+  font-size: 12px;
+  min-width: 0;
+}
+.cpdf-manual__vino:hover { background: #f4f4f4; }
+.cpdf-manual__vino-nombre {
+  display: block;
+  min-width: 0;
+  overflow-wrap: anywhere;
+  word-break: break-word;
+  line-height: 1.3;
+}
+.cpdf-manual__vino-actions {
+  display: flex;
+  gap: 4px;
+  flex-wrap: wrap;
+  min-width: 0;
+}
+.cpdf-manual__vino-actions button,
+.cpdf-manual__vino-actions select {
+  font-size: 11px;
+  padding: 2px 6px;
+  border: 1px solid #cfd1d5;
+  background: #fff;
+  border-radius: 4px;
+  cursor: pointer;
+  font-family: inherit;
+  max-width: 100%;
+}
+.cpdf-manual__vino-actions button:disabled { opacity: 0.4; cursor: not-allowed; }
