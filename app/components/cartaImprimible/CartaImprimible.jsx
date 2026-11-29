@@ -18,6 +18,7 @@ import {
   formatearPrecioPdf, lineaOrigenVino, ordenarVinosSeccion, extraerSeccionCopa,
   notaIvaParaPie, colorTextoSegunFondo, ratioContraste,
 } from '../../lib/cartaPdfUtils'
+import { resolverTemaCarta } from '../../lib/cartaPdfTema.js'
 import { stackFuente, factorAnchoFuente } from './fonts.js'
 import { t } from './i18n/index.js'
 
@@ -103,15 +104,32 @@ export function CartaImprimible({ restaurante, secciones, config }) {
   const xtraCompact = densidadForzada === 'compacto-extra'
     || (densidadForzada === 'auto' && xtraAuto)
 
-  // Factor de ancho del cuerpo (fuentes anchas comprimen un pelín el pt)
-  const factorCuerpo = factorAnchoFuente(opciones.fuente_cuerpo)
-  const stackTitulo = stackFuente(opciones.fuente_titulo, { paraTitulo: true })
-  const stackCuerpo = stackFuente(opciones.fuente_cuerpo, { paraTitulo: false })
+  // Resolver de plantilla + paleta + fuentes. Si opciones.plantilla es
+  // null → modo legacy: fuentes 'eb-garamond'/'jetbrains-mono' y acento
+  // = config.color_acento (que viene de restaurantes.color_acento). Si
+  // es un id válido → preset con overrides opcionales.
+  const tema = useMemo(
+    () => resolverTemaCarta(opciones, { restauranteAcento: config.color_acento }),
+    [opciones, config.color_acento]
+  )
+
+  // Factor de ancho del cuerpo: usa la fuente REAL después de resolver
+  // la plantilla (antes aplicaba sólo si opciones.fuente_cuerpo venía
+  // del select del admin; ahora las plantillas pueden fijar una).
+  const factorCuerpo = factorAnchoFuente(tema.fuenteCuerpo)
+  const stackTitulo = stackFuente(tema.fuenteTitulo, { paraTitulo: true })
+  const stackCuerpo = stackFuente(tema.fuenteCuerpo, { paraTitulo: false })
 
   const styleSheet = {
     '--cpdf-bg': config.color_fondo,
     '--cpdf-fg': config.color_texto,
-    '--cpdf-accent': config.color_acento,
+    // Acento "ornamental" (filetes, border-bottom). No necesita contraste.
+    '--cpdf-accent': tema.acento,
+    // Acento "texto" (títulos de sección, subtítulo región). Oscurecido
+    // automáticamente si el acento original tiene < 3:1 sobre blanco.
+    '--cpdf-accent-text': tema.acentoTexto,
+    // Texto secundario (línea 2 "uva · región").
+    '--cpdf-text-secondary': tema.textoSecundario,
     '--cpdf-font': stackTitulo,              // retrocompat
     '--cpdf-font-titulo': stackTitulo,
     '--cpdf-font-cuerpo': stackCuerpo,
@@ -134,21 +152,19 @@ export function CartaImprimible({ restaurante, secciones, config }) {
     && String(qrOpc.posicion || 'cabecera-der').startsWith('cabecera-')
   const qrActivoHero = qrCabeceraActivo
 
-  // Color del crédito: el fg del tema. Si su contraste con el fondo es
-  // muy bajo (< 2), fuerza el OPUESTO al colorTextoSegunFondo para que
-  // nunca quede del mismo color que el fondo. Opacidad 0.4 se aplica
-  // en CSS; aquí sólo elegimos el tono base.
+  // Crédito "Carta Viva × @cataconjuanjo": color GRIS NEUTRO FIJO.
+  // No depende del acento ni de la plantilla (F1): queremos que sea
+  // consistente entre cartas y nunca llame la atención. Elegimos entre
+  // un gris medio y un gris claro según la luminancia del fondo:
+  //   - fondo claro (lum > 0.5) → gris medio #666 (legible pero discreto)
+  //   - fondo oscuro             → gris claro #bbbbbb
+  // Opacidad 0.4 se aplica en CSS → contraste efectivo todavía menor,
+  // que es exactamente el aspecto "discreto" que marca el brief.
   const creditoColor = useMemo(() => {
-    const fg = config.color_texto
     const bg = config.color_fondo
-    const r = ratioContraste(fg, bg)
-    if (r !== null && r < 2) {
-      // fg demasiado cercano al bg → usar el opuesto al calculado.
-      const alt = colorTextoSegunFondo(bg)
-      return alt === fg ? (alt === '#111111' ? '#f6f4f0' : '#111111') : alt
-    }
-    return fg
-  }, [config.color_texto, config.color_fondo])
+    const seraTextoOscuro = colorTextoSegunFondo(bg) === '#111111'
+    return seraTextoOscuro ? '#666666' : '#bbbbbb'
+  }, [config.color_fondo])
 
   // Pie: combina carta_pie_texto (si el precio es sin € y nota_euros ON,
   // concatena la nota), y si corresponde añade el crédito discreto.
@@ -167,6 +183,8 @@ export function CartaImprimible({ restaurante, secciones, config }) {
       className={`cpdf-sheet${compacto ? ' cpdf-sheet--compact' : ''}${xtraCompact ? ' cpdf-sheet--xtra-compact' : ''}`}
       data-total-vinos={totalVinos}
       data-densidad={xtraCompact ? 'xtra-compact' : compacto ? 'compact' : 'normal'}
+      data-plantilla={tema.plantillaId || 'legacy'}
+      data-sep={tema.separadorSeccion}
       style={styleSheet}
       aria-label={t('pdf.aria.carta')}
     >

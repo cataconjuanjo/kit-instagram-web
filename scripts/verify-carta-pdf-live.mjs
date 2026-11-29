@@ -76,6 +76,8 @@ const OPCIONES_CONFIG_COMPLETA = {
   densidad_forzada: 'auto',
 }
 
+const PLANTILLAS_IDS = ['clasica', 'moderna', 'minimal', 'bodega', 'mediterranea', 'editorial']
+
 const PALETAS = [
   // Pase 1 — DEFAULTS. Paleta real de casa-marisma, opciones v2 = {}.
   // Interceptamos la API para forzar carta_pdf_opciones = {} (la DB real
@@ -83,6 +85,15 @@ const PALETAS = [
   // qr en pie, etc.). Esto simula fielmente un restaurante que NUNCA
   // ha abierto el panel v2 → REGLA DE ORO: 2 páginas.
   { nombre: 'defaults', slug: 'casa-marisma', opciones: null, forzarOpcionesVacias: true },
+  // Pases por PLANTILLA — Casa Marisma con cada preset. Intercepta la
+  // API para fijar `carta_pdf_opciones = { plantilla: <id> }` sin
+  // persistir en DB. Cada pase debe salir en ≤ 2 páginas igual que el
+  // pase de defaults (regla de oro de plantillas F1).
+  ...PLANTILLAS_IDS.map(id => ({
+    nombre: `plantilla-${id}`,
+    slug: 'casa-marisma',
+    opciones: { plantilla: id },
+  })),
   // Pase 2 — config completa + 80 vinos CLONADOS sobre casa-marisma.
   // Mantenido por regresión con la verificación v2 original.
   {

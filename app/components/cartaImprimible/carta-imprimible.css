@@ -222,14 +222,22 @@
   gap: 8px;
   padding-bottom: 1.4mm;
   margin-bottom: 2mm;
+  /*
+   * Separador de sección: por defecto línea fina del acento (idéntico
+   * a v1). Las plantillas sobrescriben esta regla vía
+   * .cpdf-sheet[data-sep="..."] .cpdf-section__header (ver abajo).
+   * `--cpdf-accent-text` se aplica al TEXTO (cumple contraste 3:1
+   * sobre blanco), `--cpdf-accent` al FILETE (ornamental).
+   */
   border-bottom: 1px solid var(--cpdf-accent);
-  color: var(--cpdf-accent);
+  color: var(--cpdf-accent-text, var(--cpdf-accent));
   font-family: var(--cpdf-font-titulo, var(--cpdf-font));
   text-transform: uppercase;
   letter-spacing: 0.18em;
   font-size: 9pt;
   break-after: avoid-column;
   break-after: avoid;
+  position: relative;
 }
 .cpdf-section__grupo { break-inside: auto; }
 .cpdf-section__subtitulo {
@@ -237,10 +245,50 @@
   font-size: 7.5pt;
   letter-spacing: 0.22em;
   text-transform: uppercase;
-  color: color-mix(in srgb, var(--cpdf-fg) 60%, transparent);
+  color: var(--cpdf-text-secondary, color-mix(in srgb, var(--cpdf-fg) 60%, transparent));
   margin: 1mm 0 1mm;
   break-after: avoid;
   break-after: avoid-column;
+}
+
+/* ── Variantes por plantilla / separador de sección ─────────────────
+ * Estas reglas NO cambian la altura del header (padding-bottom +
+ * margin-bottom se mantienen) para que ninguna plantilla haga que la
+ * carta pase de 2 a 3 páginas. Solo cambian el tipo de borde / añaden
+ * un pseudo-elemento posicionado que no ocupa espacio en el flow.
+ * ─────────────────────────────────────────────────────────────────── */
+
+/* Sin separador: sólo el espacio de margin-bottom. */
+.cpdf-sheet[data-sep="sin-separador"] .cpdf-section__header {
+  border-bottom-color: transparent;
+}
+
+/* Doble línea: 3px double usa el mismo "slot" vertical que 1px solid;
+ * padding-bottom se mantiene idéntico porque la línea doble se pinta
+ * dentro del área de borde ya reservada. */
+.cpdf-sheet[data-sep="doble-linea"] .cpdf-section__header {
+  border-bottom: 3px double var(--cpdf-accent);
+}
+
+/* Ornamento sutil: diamante centrado sobre el filete fino. No consume
+ * flow (position: absolute) → NO cambia el número de páginas. */
+.cpdf-sheet[data-sep="ornamento-sutil"] .cpdf-section__header::after {
+  content: "";
+  position: absolute;
+  left: 50%;
+  bottom: -2px;          /* se superpone al border-bottom existente */
+  width: 3mm;
+  height: 3mm;
+  transform: translate(-50%, 50%) rotate(45deg);
+  background: var(--cpdf-bg);
+  border: 1px solid var(--cpdf-accent);
+  box-sizing: border-box;
+  /* Ocultar en modo compacto-extra: con 90+ vinos el ornamento visual
+   * añade ruido; el filete solo basta. */
+  pointer-events: none;
+}
+.cpdf-sheet--xtra-compact[data-sep="ornamento-sutil"] .cpdf-section__header::after {
+  display: none;
 }
 
 /* Los dos primeros vinos tras la cabecera de sección no pueden
@@ -255,7 +303,7 @@
 .cpdf-section__labels {
   font-size: 7pt;
   letter-spacing: 0.22em;
-  color: color-mix(in srgb, var(--cpdf-accent) 85%, transparent);
+  color: color-mix(in srgb, var(--cpdf-accent-text, var(--cpdf-accent)) 85%, transparent);
   display: flex;
   gap: 10mm;
   text-align: right;
@@ -290,6 +338,10 @@
 }
 .cpdf-vino__linea2 {
   font-size: 8pt;
+  /* Legacy (sin plantilla): hereda color var(--cpdf-fg) con opacity 0.78
+   * (comportamiento v1 — se preserva en data-plantilla="legacy"). Si la
+   * plantilla está activa, usamos un hex sólido del tema para que la
+   * impresión no interprete la opacity como halftone y pierda nitidez. */
   opacity: 0.78;
   margin-top: 0.4mm;
   text-transform: lowercase;
@@ -304,6 +356,12 @@
   padding-right: var(--cpdf-precios-w, 0);
 }
 .cpdf-vino__linea2::first-letter { text-transform: uppercase; }
+/* En modo plantilla, el color sólido garantiza impresión limpia sin
+ * halftone. En legacy mantenemos opacity por retrocompat visual. */
+.cpdf-sheet:not([data-plantilla="legacy"]) .cpdf-vino__linea2 {
+  color: var(--cpdf-text-secondary);
+  opacity: 1;
+}
 
 /* ── Pie: bloque al final del flow, SIN column-span ─────────────────
    column-span: all forzaba al pie a salir del multicol como bloque
@@ -597,6 +655,11 @@
    *   - se repite con el thead en cada página física;
    *   - NO suma altura porque `line-height:1` cabe dentro del alto que
    *     ya tienen los otros flex items (texto 8pt, border-bottom).
+   *
+   * Plantilla y colores F1: el crédito NO depende del acento ni de la
+   * paleta elegida. Usa un gris neutro fijo (gris medio sobre fondo
+   * claro, gris medio-claro sobre fondo oscuro) para que sea estable
+   * entre plantillas y conserve su carácter "discreto".
    */
   flex: 0 0 auto;
   margin: 0;
@@ -608,8 +671,8 @@
   /* opacity mínima permitida por el brief ≥ 0.35; usamos 0.4. */
   opacity: 0.4;
   white-space: nowrap;
-  /* El color lo setea el componente inline (fg del tema; si contraste
-     con el fondo < 2, usa el opuesto automático). */
+  /* Color inline lo setea el componente. Por defecto, gris neutro
+   * (nunca var(--cpdf-accent)). */
 }
 
 /* ─────────────────────────────────────────────────────────────────────
