@@ -50,3 +50,17 @@ test('outputFileTracingIncludes incluye el bin de @sparticuz/chromium para la ru
   const tieneBin = /@sparticuz\/chromium\/bin\/\*\*/.test(bloque)
   assert.ok(tieneBin, 'outputFileTracingIncludes debe listar "./node_modules/@sparticuz/chromium/bin/**/*" (o equivalente glob con /bin/**) para la ruta.')
 })
+
+test('outputFileTracingIncludes incluye pdf-parse y pdfjs-dist (parser de rupturas cont.)', () => {
+  // fix/carta-pdf-menores: el import dinámico de pdf-parse dentro de
+  // cartaPdfServidor.js no es detectado por el NFT automáticamente.
+  // Si falta cualquiera de los dos, en Vercel la detección de "(cont.)"
+  // falla en runtime y el PDF sale sin las cabeceras repetidas.
+  const m = SRC.match(/outputFileTracingIncludes\s*:\s*\{([\s\S]*?)\}\s*,?\s*(?:\/\/|\n\s*})/)
+  assert.ok(m, 'No se encontró el bloque outputFileTracingIncludes { ... }.')
+  const bloque = m[1]
+  assert.ok(/pdf-parse\/\*\*/.test(bloque),
+    'outputFileTracingIncludes debe listar "./node_modules/pdf-parse/**/*" para que la ruta pueda parsear el PDF intermedio.')
+  assert.ok(/pdfjs-dist\/\*\*/.test(bloque),
+    'outputFileTracingIncludes debe listar "./node_modules/pdfjs-dist/**/*" (dependencia interna de pdf-parse).')
+})

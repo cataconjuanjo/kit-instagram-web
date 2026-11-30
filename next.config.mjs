@@ -68,10 +68,26 @@ const nextConfig = {
   outputFileTracingIncludes: {
     // Varias claves por redundancia: Next 16 ha variado el formato
     // entre versiones (ruta de App Router con [param] vs glob con *).
-    // Todas apuntan a la carpeta bin/ del paquete (los .br comprimidos).
-    '/api/carta-pdf/[slug]/generar': ['./node_modules/@sparticuz/chromium/bin/**/*'],
-    '/api/carta-pdf/**': ['./node_modules/@sparticuz/chromium/bin/**/*'],
-    '**/carta-pdf/**/generar/**': ['./node_modules/@sparticuz/chromium/bin/**/*'],
+    // Todas apuntan a la carpeta bin/ del paquete (los .br comprimidos)
+    // Y al parser PDF (fix/carta-pdf-menores): pdf-parse se carga
+    // dinámicamente desde cartaPdfParserPdf.js para detectar las
+    // rupturas de sección en el PDF intermedio. Al ser un import
+    // dinámico, el tracer de Next no lo sigue automáticamente.
+    '/api/carta-pdf/[slug]/generar': [
+      './node_modules/@sparticuz/chromium/bin/**/*',
+      './node_modules/pdf-parse/**/*',
+      './node_modules/pdfjs-dist/**/*',
+    ],
+    '/api/carta-pdf/**': [
+      './node_modules/@sparticuz/chromium/bin/**/*',
+      './node_modules/pdf-parse/**/*',
+      './node_modules/pdfjs-dist/**/*',
+    ],
+    '**/carta-pdf/**/generar/**': [
+      './node_modules/@sparticuz/chromium/bin/**/*',
+      './node_modules/pdf-parse/**/*',
+      './node_modules/pdfjs-dist/**/*',
+    ],
   },
   async headers() {
     const noIndexProposal = [
