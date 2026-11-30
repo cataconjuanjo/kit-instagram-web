@@ -12,18 +12,24 @@
 --
 -- CARACTERÍSTICAS
 --   - Aditiva. No toca `restaurantes` ni `carta_pdf_opciones`.
---   - RLS activada. Lecturas: dueño del restaurante (restaurantes.user_id)
---     o cualquier admin (role_claim 'admin' en el JWT). Escrituras y
---     borrados: SOLO service_role (el endpoint usa supabaseAdmin con la
---     service key). No hay policies de INSERT/UPDATE/DELETE para
---     authenticated/anon — Supabase bloquea por defecto.
+--   - RLS activada. Lecturas: dueño del restaurante (resuelto por
+--     `restaurantes.email = auth.jwt() ->> 'email'`, mismo patrón que
+--     las políticas existentes de `parametros_explotacion` y
+--     `historico_mensual` — ver fix_rls_with_check_admin_email.sql) o
+--     admin (email literal cataconjuanjo@gmail.com, mismo patrón que
+--     add_dashboard_policies.sql). NO usamos role/app_metadata ni
+--     auth.uid() porque este proyecto identifica al dueño por email.
+--   - Escrituras y borrados: SOLO service_role (el endpoint usa
+--     supabaseAdmin con la service key). No hay policies de
+--     INSERT/UPDATE/DELETE para authenticated/anon — Supabase bloquea
+--     por defecto.
 --   - Bucket privado `cartas-pdf`: insertado aquí con `file_size_limit`
 --     de 5 MiB (el PDF típico pesa 200–800 KB; 5 MiB es colchón amplio).
 --     NO lleva policies de storage.objects: todo acceso pasa por
 --     service_role. Los clientes descargan por URL firmada de 60 s.
---   - IDEMPOTENTE: `CREATE TABLE IF NOT EXISTS`, `INSERT ... ON CONFLICT
---     DO NOTHING` en el bucket. Re-ejecutar no cambia nada tras el primer
---     paso.
+--   - IDEMPOTENTE: `CREATE TABLE IF NOT EXISTS`, `DROP POLICY IF EXISTS`
+--     antes de `CREATE POLICY`, `INSERT ... ON CONFLICT DO NOTHING` en
+--     el bucket. Re-ejecutar no cambia nada tras el primer paso.
 --   - Si la migración NO está aplicada, el endpoint de generación sigue
 --     devolviendo el PDF y añade la cabecera `X-Pdf-Version-Saved: 0`
 --     (degradación con elegancia, patrón F2 del lock de publicar).
@@ -45,9 +51,14 @@
 --       FROM storage.buckets
 --      WHERE id = 'cartas-pdf';
 --     -- esperado: (cartas-pdf, false, 5242880)
---     -- Y que la RLS esté activa:
+--     -- RLS activa:
 --     SELECT relrowsecurity FROM pg_class
 --      WHERE relname = 'carta_pdf_versiones';  -- esperado: t
+--     -- Política presente (con el patrón email del proyecto):
+--     SELECT policyname, cmd
+--       FROM pg_policies
+--      WHERE tablename = 'carta_pdf_versiones';
+--     -- esperado: (carta_pdf_versiones_select, SELECT)
 -- ─────────────────────────────────────────────────────────────────────────
 
 CREATE SCHEMA IF NOT EXISTS backup_privado;
@@ -81,23 +92,25 @@ CREATE INDEX IF NOT EXISTS carta_pdf_versiones_rest_ratelimit_idx
 -- 2) RLS -----------------------------------------------------------------
 ALTER TABLE public.carta_pdf_versiones ENABLE ROW LEVEL SECURITY;
 
--- Lectura: dueño del restaurante o admin. El endpoint de listado usa
--- supabaseAdmin (service_role) y aplica su propio check de permisos
--- vía requireRestaurantAccess; esta policy es la red de seguridad para
--- clientes que accedan con JWT (aún no lo hacemos, pero queda lista).
+-- Policy SELECT: dueño del restaurante (restaurantes.email = email del
+-- JWT) o admin (email literal). Mismo patrón exacto que las políticas
+-- vigentes del proyecto en parametros_explotacion / historico_mensual
+-- (ver fix_rls_with_check_admin_email.sql) y add_dashboard_policies.sql.
+-- El endpoint ya pasa por supabaseAdmin (service_role) y aplica su propio
+-- check vía requireRestaurantAccess; esta política es la red de seguridad
+-- para accesos directos desde el cliente autenticado.
 DROP POLICY IF EXISTS carta_pdf_versiones_select ON public.carta_pdf_versiones;
 CREATE POLICY carta_pdf_versiones_select
   ON public.carta_pdf_versiones
   FOR SELECT
   TO authenticated
   USING (
-    EXISTS (
+    ((auth.jwt() ->> 'email'::text) = 'cataconjuanjo@gmail.com'::text)
+    OR EXISTS (
       SELECT 1
         FROM public.restaurantes r
        WHERE r.id = carta_pdf_versiones.restaurante_id
-         AND (r.user_id = auth.uid()
-              OR coalesce(auth.jwt() ->> 'role', '') = 'admin'
-              OR coalesce(auth.jwt() -> 'app_metadata' ->> 'role', '') = 'admin')
+         AND r.email = (auth.jwt() ->> 'email'::text)
     )
   );
 
@@ -117,7 +130,7 @@ ON CONFLICT (id) DO NOTHING;
 
 -- 4) Comentarios de esquema (documentación en línea) --------------------
 COMMENT ON TABLE public.carta_pdf_versiones IS
-  'F4 — Versiones archivadas del PDF del servidor. Las lecturas pasan por RLS; las escrituras solo por service_role desde el endpoint /api/carta-pdf/[slug]/generar.';
+  'F4 — Versiones archivadas del PDF del servidor. Las lecturas pasan por RLS (dueño por email del JWT o admin); las escrituras solo por service_role desde el endpoint /api/carta-pdf/[slug]/generar.';
 COMMENT ON COLUMN public.carta_pdf_versiones.opciones_snapshot IS
   'Copia inmutable de carta_pdf_opciones + color_fondo/acento efectivos en el momento de la generación. Permite "Cargar esta configuración" en el editor.';
 COMMENT ON COLUMN public.carta_pdf_versiones.storage_path IS
