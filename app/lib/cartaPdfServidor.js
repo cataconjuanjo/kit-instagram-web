@@ -152,49 +152,61 @@ export async function launchChromium() {
   const esVercel = !!process.env.VERCEL
   // Usamos import dinámico para que puppeteer-core y @sparticuz/chromium
   // NO queden en el bundle de código que ejecuta cada request sin
-  // necesitarlos (p. ej. endpoints que no generan PDF).
-  const puppeteer = (await import('puppeteer-core')).default
+  // necesitarlos (p. ej. endpoints que no generan PDF). El import
+  // dinámico ALSO evita que el bundler reubique el paquete y pierda la
+  // referencia a su carpeta bin (outputFileTracingIncludes en
+  // next.config.mjs la trae al tarball de la función).
+  try {
+    const puppeteer = (await import('puppeteer-core')).default
 
-  if (esVercel) {
-    const chromium = (await import('@sparticuz/chromium')).default
-    // defaultArgs del README oficial + --font-render-hinting=none para
-    // que las cabeceras letter-spaced (Tintos, Reds…) no bailen entre
-    // runs.
-    const args = [
-      ...chromium.args,
-      '--font-render-hinting=none',
-    ]
-    const executablePath = await chromium.executablePath()
+    if (esVercel) {
+      const chromium = (await import('@sparticuz/chromium')).default
+      // defaultArgs del README oficial + --font-render-hinting=none para
+      // que las cabeceras letter-spaced (Tintos, Reds…) no bailen entre
+      // runs.
+      const args = [
+        ...chromium.args,
+        '--font-render-hinting=none',
+      ]
+      const executablePath = await chromium.executablePath()
+      const browser = await puppeteer.launch({
+        args,
+        defaultViewport: { width: 1240, height: 1754 },  // A4 @ 150dpi aprox
+        executablePath,
+        headless: 'shell',
+      })
+      return { browser, launchMs: Date.now() - t0 }
+    }
+
+    // Local: usa el chrome instalado o PUPPETEER_EXECUTABLE_PATH.
+    const executablePath =
+      process.env.PUPPETEER_EXECUTABLE_PATH
+      || (process.platform === 'win32' ? 'C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe' : undefined)
+      || '/usr/bin/google-chrome'
     const browser = await puppeteer.launch({
-      args,
-      defaultViewport: { width: 1240, height: 1754 },  // A4 @ 150dpi aprox
+      args: ['--no-sandbox', '--disable-setuid-sandbox', '--font-render-hinting=none'],
+      defaultViewport: { width: 1240, height: 1754 },
       executablePath,
       headless: 'shell',
+    }).catch(async () => {
+      // Si el ejecutable local no existe, caemos a @sparticuz/chromium.
+      const chromium = (await import('@sparticuz/chromium')).default
+      return puppeteer.launch({
+        args: chromium.args,
+        defaultViewport: { width: 1240, height: 1754 },
+        executablePath: await chromium.executablePath(),
+        headless: 'shell',
+      })
     })
     return { browser, launchMs: Date.now() - t0 }
+  } catch (err) {
+    // Etiqueta el error con la etapa para que el endpoint ponga la
+    // cabecera X-Pdf-Error-Stage y los logs de Vercel/console muestren
+    // dónde murió (típicamente 'launch' cuando falta el binario en
+    // /var/task/node_modules/@sparticuz/chromium/bin).
+    if (err && typeof err === 'object') err.stage = 'launch'
+    throw err
   }
-
-  // Local: usa el chrome instalado o PUPPETEER_EXECUTABLE_PATH.
-  const executablePath =
-    process.env.PUPPETEER_EXECUTABLE_PATH
-    || (process.platform === 'win32' ? 'C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe' : undefined)
-    || '/usr/bin/google-chrome'
-  const browser = await puppeteer.launch({
-    args: ['--no-sandbox', '--disable-setuid-sandbox', '--font-render-hinting=none'],
-    defaultViewport: { width: 1240, height: 1754 },
-    executablePath,
-    headless: 'shell',
-  }).catch(async () => {
-    // Si el ejecutable local no existe, caemos a @sparticuz/chromium.
-    const chromium = (await import('@sparticuz/chromium')).default
-    return puppeteer.launch({
-      args: chromium.args,
-      defaultViewport: { width: 1240, height: 1754 },
-      executablePath: await chromium.executablePath(),
-      headless: 'shell',
-    })
-  })
-  return { browser, launchMs: Date.now() - t0 }
 }
 
 /**
@@ -213,6 +225,7 @@ export async function launchChromium() {
 export async function renderizarPdfDeUrl(browser, url, { bypassSecret } = {}) {
   const t0 = Date.now()
   const page = await browser.newPage()
+  let stage = 'navigate'
   try {
     if (bypassSecret) {
       await page.setExtraHTTPHeaders({ 'x-vercel-protection-bypass': bypassSecret })
@@ -220,6 +233,7 @@ export async function renderizarPdfDeUrl(browser, url, { bypassSecret } = {}) {
     // networkidle0 sería ideal pero el QR SVG puede llegar tarde; usamos
     // 'networkidle2' + espera explícita al marcador data-cpdf-ready que
     // emite la hoja cuando ha pintado el body con datos cargados.
+    stage = 'navigate'
     await page.goto(url, { waitUntil: 'networkidle2', timeout: TIMEOUT_CHROMIUM_MS })
     // Si la hoja ya estaba lista antes del selector, el waitForFunction
     // se resuelve inmediatamente.
@@ -233,6 +247,7 @@ export async function renderizarPdfDeUrl(browser, url, { bypassSecret } = {}) {
     await page.evaluate(async () => {
       if (document.fonts && document.fonts.ready) await document.fonts.ready
     })
+    stage = 'render'
     const pdfBuffer = await page.pdf({
       format: 'A4',
       preferCSSPageSize: true,
@@ -251,6 +266,9 @@ export async function renderizarPdfDeUrl(browser, url, { bypassSecret } = {}) {
       paginas = doc.numPages
     } catch { /* no bloqueamos la entrega del PDF por un fallo contando */ }
     return { pdfBuffer, renderMs: Date.now() - t0, paginas }
+  } catch (err) {
+    if (err && typeof err === 'object') err.stage = stage
+    throw err
   } finally {
     try { await page.close() } catch {}
   }

@@ -167,6 +167,8 @@ export async function POST(req, { params }) {
     const printUrl = `${baseUrl}/imprimir/carta-pdf/${encodeURIComponent(slug)}?${qs.toString()}`
 
     // Launch + render con timeouts internos. En finally liberamos todo.
+    // Las etapas (launch/navigate/render/save) quedan etiquetadas en el
+    // error.stage para X-Pdf-Error-Stage y para los logs.
     const { browser: b, launchMs } = await launchChromium()
     browser = b
     const { pdfBuffer, renderMs, paginas } = await renderizarPdfDeUrl(browser, printUrl, {
@@ -216,11 +218,24 @@ export async function POST(req, { params }) {
       },
     })
   } catch (err) {
-    console.error('[carta-pdf/generar]', { slug, message: err?.message })
+    // Etapa: la lleva el propio error (launchChromium/renderizarPdfDeUrl
+    // la etiquetan). Si llega sin stage (p. ej. error inesperado del
+    // guardado de versión), caemos a 'save'.
+    const stage = (err && typeof err === 'object' && err.stage) || 'save'
+    // Log COMPLETO (stack incluido) para los logs de Vercel. El cliente
+    // ve solo el 500 genérico + la cabecera X-Pdf-Error-Stage.
+    console.error('[carta-pdf/generar]', {
+      slug, stage,
+      message: err?.message,
+      stack: err?.stack,
+    })
     return Response.json({
       error: 'No se pudo generar la carta. Vuelve a intentarlo.',
       code: 'GENERACION_FALLO',
-    }, { status: 500 })
+    }, {
+      status: 500,
+      headers: { 'X-Pdf-Error-Stage': stage },
+    })
   } finally {
     await cerrarBrowser(browser)
     liberarLockGeneracion(restaurante.id)
