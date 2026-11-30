@@ -51,6 +51,28 @@ const CSP = [
 
 const nextConfig = {
   productionBrowserSourceMaps: false,
+  // F4 — paquetes nativos que deben quedar fuera del bundle del servidor
+  // porque usan binarios (.br comprimidos de Chromium) y ffi. Next 16 ya
+  // los incluye en la lista automática, pero los declaramos explícitamente
+  // para que falle ruidosamente si alguna versión deja de reconocerlos.
+  serverExternalPackages: ['@sparticuz/chromium', 'puppeteer-core'],
+  // F4-fix — el tracing automático de Next 16 (NFT) NO empaqueta la
+  // carpeta `bin/` de @sparticuz/chromium porque es sólo lectura binaria
+  // (chromium.br, swiftshader.br, al2023.br, fonts.tar.br) sin "import".
+  // Cuando la función corre en Vercel, chromium.executablePath() lee de
+  // /var/task/node_modules/@sparticuz/chromium/bin y falla: "The input
+  // directory ... does not exist". outputFileTracingIncludes fuerza que
+  // el tracer copie toda la carpeta bin en el tarball de la función.
+  // Clave: ruta de App Router de la función que lanza Chromium.
+  // Ver https://nextjs.org/docs/app/api-reference/config/next-config-js/output
+  outputFileTracingIncludes: {
+    // Varias claves por redundancia: Next 16 ha variado el formato
+    // entre versiones (ruta de App Router con [param] vs glob con *).
+    // Todas apuntan a la carpeta bin/ del paquete (los .br comprimidos).
+    '/api/carta-pdf/[slug]/generar': ['./node_modules/@sparticuz/chromium/bin/**/*'],
+    '/api/carta-pdf/**': ['./node_modules/@sparticuz/chromium/bin/**/*'],
+    '**/carta-pdf/**/generar/**': ['./node_modules/@sparticuz/chromium/bin/**/*'],
+  },
   async headers() {
     const noIndexProposal = [
       { key: 'X-Robots-Tag', value: 'noindex, nofollow, noarchive' },

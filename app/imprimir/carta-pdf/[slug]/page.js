@@ -193,6 +193,20 @@ export default function ImprimirCartaPdfPage() {
   const bodyClass = `cpdf-print-body ${CLASS_FUENTES}`
   const styleRoot = { '--cpdf-bg': tema.fondo }
 
+  // F4 — Marcador que el renderer servidor (puppeteer) espera para
+  // garantizar que la hoja está pintada con datos antes de capturar el
+  // PDF. Lo ponemos en <html data-cpdf-ready="1"> solo cuando ya hemos
+  // cargado y no hay error; antes de eso, puppeteer sigue esperando.
+  // En el flujo de window.print() no afecta (el browser ignora el attr).
+  useEffect(() => {
+    if (typeof document === 'undefined') return
+    const listo = !cargando && !error && !!datos?.restaurante
+    document.documentElement.setAttribute('data-cpdf-ready', listo ? '1' : '0')
+    return () => {
+      document.documentElement.removeAttribute('data-cpdf-ready')
+    }
+  }, [cargando, error, datos])
+
   if (cargando) {
     return <main className={bodyClass} style={styleRoot}><p className="cpdf-print-msg">Cargando…</p></main>
   }

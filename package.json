@@ -57,6 +57,7 @@
   },
   "dependencies": {
     "@anthropic-ai/sdk": "^0.82.0",
+    "@sparticuz/chromium": "^158.0.0",
     "@supabase/supabase-js": "^2.101.1",
     "exceljs": "^4.4.0",
     "html2canvas": "^1.4.1",
@@ -65,6 +66,7 @@
     "next": "16.4.6",
     "pdf-parse": "^1.1.1",
     "pdfjs-dist": "6.5.438",
+    "puppeteer-core": "^25.19.0",
     "qrcode": "^1.5.4",
     "react": "19.2.4",
     "react-dom": "19.2.4",

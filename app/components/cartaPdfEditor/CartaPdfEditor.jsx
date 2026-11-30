@@ -113,6 +113,13 @@ export function CartaPdfEditor({ slug, volverA = null }) {
   // sustituye al otro. 'es' | 'en'.
   const [idiomaEditor, setIdiomaEditor] = useState('es')
 
+  // F4 — Feature flag y versiones del servidor.
+  const [features, setFeatures] = useState({ carta_pdf_servidor: false })
+  const [generando, setGenerando] = useState(false)
+  const [versiones, setVersiones] = useState([])
+  const [versionesTablaPendiente, setVersionesTablaPendiente] = useState(false)
+  const [cargandoVersiones, setCargandoVersiones] = useState(false)
+
   // ── Carga inicial vía API (owner o admin + editor_carta) ──────────────
   useEffect(() => {
     let cancelado = false
@@ -138,6 +145,8 @@ export function CartaPdfEditor({ slug, volverA = null }) {
         const vinosData = json.vinos || []
         setRestaurante(rest)
         setVinos(vinosData)
+        // F4 — flag del servidor viene junto con los datos (no secretos).
+        setFeatures(json.features || { carta_pdf_servidor: false })
         const formInicial = {
           color_fondo: rest.color_fondo || DEFAULTS.color_fondo,
           color_acento: rest.color_acento || DEFAULTS.color_acento,
@@ -542,19 +551,180 @@ export function CartaPdfEditor({ slug, volverA = null }) {
     }
   }
 
+  // Camino clásico (F3): abre la ruta de impresión + window.print().
+  function abrirImpresionClasico() {
+    const lang = normalizarIdioma(idiomaEditor)
+    const url = `/imprimir/carta-pdf/${encodeURIComponent(slug)}?print=1&lang=${lang}&_=${Date.now()}`
+    window.open(url, '_blank', 'noopener,noreferrer')
+  }
+
+  // F4 — Descarga directa desde el endpoint del servidor. Si falla
+  // (red, 5xx, timeout), cae automáticamente al flujo clásico con un
+  // aviso discreto. Nunca cae en 429 (rate limit) o 403 (plan): esos
+  // son errores del usuario que se muestran tal cual.
+  async function descargarPdfServidor() {
+    const lang = normalizarIdioma(idiomaEditor)
+    setGenerando(true)
+    setStatus({ kind: '', text: 'Generando PDF…' })
+    try {
+      const { data: { session } } = await supabase.auth.getSession()
+      const token = session?.access_token
+      if (!token) throw new Error('Debes iniciar sesión.')
+      const resp = await fetch(`/api/carta-pdf/${encodeURIComponent(slug)}/generar`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json', authorization: `Bearer ${token}` },
+        body: JSON.stringify({ lang }),
+      })
+      if (!resp.ok) {
+        const json = await resp.json().catch(() => ({}))
+        if (resp.status === 429 || resp.status === 403) {
+          // Errores "de usuario": NO caer al fallback, mostrar el mensaje.
+          setStatus({ kind: 'error', text: json?.error || 'No se pudo generar la carta.' })
+          return
+        }
+        // 5xx u otros: fallback transparente al flujo clásico.
+        throw new Error(json?.error || `Error ${resp.status}`)
+      }
+      const blob = await resp.blob()
+      const urlBlob = URL.createObjectURL(blob)
+      const a = document.createElement('a')
+      a.href = urlBlob
+      a.download = `carta-${slug}${lang === 'en' ? '-en' : ''}.pdf`
+      document.body.appendChild(a)
+      a.click()
+      a.remove()
+      setTimeout(() => URL.revokeObjectURL(urlBlob), 2000)
+      setStatus({ kind: 'ok', text: 'Carta descargada.' })
+      // Refresca la lista de versiones (no bloquea).
+      cargarVersiones().catch(() => {})
+    } catch (err) {
+      console.warn('[carta-pdf] fallback a impresión:', err?.message)
+      setStatus({
+        kind: 'warn',
+        text: 'La generación en servidor falló. Abriendo en ventana de impresión…',
+      })
+      abrirImpresionClasico()
+    } finally {
+      setGenerando(false)
+      setTimeout(() => setStatus({ kind: '', text: '' }), 4000)
+    }
+  }
+
   function abrirImpresion() {
     if (hayCambios) {
       setStatus({ kind: 'error', text: 'Guarda los cambios primero.' })
       setTimeout(() => setStatus({ kind: '', text: '' }), 4000)
       return
     }
-    // F3: `lang=` siempre va. En 'es' es inocuo (defaults iguales al
-    // comportamiento previo, validado por snapshot sin-lang vs con-lang=es).
-    // En 'en' activa la traducción del renderer + document.title para
-    // que el navegador sugiera el filename "carta-<slug>-en.pdf".
-    const lang = normalizarIdioma(idiomaEditor)
-    const url = `/imprimir/carta-pdf/${encodeURIComponent(slug)}?print=1&lang=${lang}&_=${Date.now()}`
-    window.open(url, '_blank', 'noopener,noreferrer')
+    // F4: si la flag del servidor está ON, descarga directa. Si no,
+    // o si el servidor cae, flujo clásico (window.print).
+    if (features.carta_pdf_servidor) {
+      descargarPdfServidor()
+    } else {
+      abrirImpresionClasico()
+    }
+  }
+
+  // F4 — Versiones del servidor (carta_pdf_versiones). Se cargan solo
+  // cuando la flag está activa; si no, no gastamos red.
+  const cargarVersiones = useCallback(async () => {
+    if (!features.carta_pdf_servidor) return
+    setCargandoVersiones(true)
+    try {
+      const { data: { session } } = await supabase.auth.getSession()
+      const token = session?.access_token
+      if (!token) return
+      const resp = await fetch(`/api/carta-pdf/${encodeURIComponent(slug)}/versiones?_=${Date.now()}`, {
+        headers: { authorization: `Bearer ${token}` }, cache: 'no-store',
+      })
+      const json = await resp.json().catch(() => ({}))
+      if (resp.ok) {
+        setVersiones(json.versiones || [])
+        setVersionesTablaPendiente(!!json.tabla_pendiente)
+      }
+    } finally {
+      setCargandoVersiones(false)
+    }
+  }, [slug, features.carta_pdf_servidor])
+
+  useEffect(() => { cargarVersiones() }, [cargarVersiones])
+
+  async function descargarVersion(versionId) {
+    try {
+      const { data: { session } } = await supabase.auth.getSession()
+      const token = session?.access_token
+      if (!token) return
+      const resp = await fetch(`/api/carta-pdf/${encodeURIComponent(slug)}/versiones/${versionId}?_=${Date.now()}`, {
+        headers: { authorization: `Bearer ${token}` }, cache: 'no-store',
+      })
+      const json = await resp.json().catch(() => ({}))
+      if (!resp.ok || !json.url) {
+        setStatus({ kind: 'error', text: json?.error || 'No se pudo descargar.' })
+        return
+      }
+      // URL firmada ya trae ?download=... → el navegador la guarda.
+      window.open(json.url, '_blank', 'noopener,noreferrer')
+    } catch (err) {
+      setStatus({ kind: 'error', text: 'No se pudo descargar la versión.' })
+    }
+  }
+
+  async function borrarVersionLocal(versionId) {
+    if (!window.confirm('¿Borrar esta versión? Se elimina el archivo del almacenamiento.')) return
+    try {
+      const { data: { session } } = await supabase.auth.getSession()
+      const token = session?.access_token
+      if (!token) return
+      const resp = await fetch(`/api/carta-pdf/${encodeURIComponent(slug)}/versiones/${versionId}`, {
+        method: 'DELETE',
+        headers: { authorization: `Bearer ${token}` },
+      })
+      if (!resp.ok) {
+        const json = await resp.json().catch(() => ({}))
+        setStatus({ kind: 'error', text: json?.error || 'No se pudo borrar.' })
+        return
+      }
+      setVersiones(prev => prev.filter(v => v.id !== versionId))
+      setStatus({ kind: 'ok', text: 'Versión borrada.' })
+    } catch {
+      setStatus({ kind: 'error', text: 'No se pudo borrar la versión.' })
+    } finally {
+      setTimeout(() => setStatus({ kind: '', text: '' }), 3000)
+    }
+  }
+
+  async function descargarVersionYCargarConfig(versionId) {
+    try {
+      const { data: { session } } = await supabase.auth.getSession()
+      const token = session?.access_token
+      if (!token) return
+      const resp = await fetch(`/api/carta-pdf/${encodeURIComponent(slug)}/versiones/${versionId}?_=${Date.now()}`, {
+        headers: { authorization: `Bearer ${token}` }, cache: 'no-store',
+      })
+      const json = await resp.json().catch(() => ({}))
+      if (!resp.ok || !json.version) {
+        setStatus({ kind: 'error', text: json?.error || 'No se pudo cargar la versión.' })
+        return
+      }
+      cargarConfigDeVersion(json.version.opciones_snapshot)
+    } catch {
+      setStatus({ kind: 'error', text: 'No se pudo cargar la versión.' })
+    }
+  }
+
+  function cargarConfigDeVersion(snapshot) {
+    if (!snapshot || typeof snapshot !== 'object') return
+    if (!window.confirm('Cargar la configuración de esta versión. NO se guarda hasta que pulses "Guardar cambios". ¿Continuar?')) return
+    // snapshot incluye las opciones + color_fondo/color_acento efectivos.
+    const op = normalizarOpcionesCartaPdf(snapshot)
+    setOpciones(op)
+    setForm(prev => ({
+      ...prev,
+      color_fondo: snapshot.color_fondo || prev.color_fondo,
+      color_acento: snapshot.color_acento || prev.color_acento,
+    }))
+    setStatus({ kind: 'ok', text: 'Configuración cargada. Pulsa "Guardar cambios" para aplicarla.' })
+    setTimeout(() => setStatus({ kind: '', text: '' }), 5000)
   }
 
   // ── Render ──────────────────────────────────────────────────────────
@@ -1139,6 +1309,70 @@ export function CartaPdfEditor({ slug, volverA = null }) {
           </div>
         </details>
 
+        {/* F4 — Panel de Versiones anteriores. Solo si la feature flag
+            está ON. Si la tabla no está aplicada aún, muestra un aviso
+            discreto en vez de error. */}
+        {features.carta_pdf_servidor && (
+          <details className="cpdf-panel">
+            <summary>
+              Versiones anteriores
+              {versiones.length > 0 && (
+                <span className="cpdf-sub" style={{ marginLeft: 8, fontSize: 11 }}>
+                  · {versiones.length}
+                </span>
+              )}
+            </summary>
+            {versionesTablaPendiente ? (
+              <p className="cpdf-sub" style={{ fontSize: 11 }}>
+                Las versiones se activarán cuando se aplique la migración
+                <code> add_carta_pdf_versiones.up.sql</code>.
+              </p>
+            ) : (
+              <>
+                <p className="cpdf-sub" style={{ fontSize: 11, marginBottom: 6 }}>
+                  Cada vez que generas un PDF, se archivan hasta las
+                  últimas 20 cartas. Puedes descargar o volver a cargar
+                  su configuración.
+                </p>
+                {cargandoVersiones && versiones.length === 0 ? (
+                  <p className="cpdf-sub" style={{ fontSize: 11 }}>Cargando versiones…</p>
+                ) : versiones.length === 0 ? (
+                  <p className="cpdf-sub" style={{ fontSize: 11 }}>
+                    Aún no has generado ninguna carta. Pulsa <em>Descargar PDF</em> para crear la primera.
+                  </p>
+                ) : (
+                  <ul className="cpdf-versiones">
+                    {versiones.map(v => (
+                      <li key={v.id} className="cpdf-version">
+                        <div className="cpdf-version__meta">
+                          <strong>{new Date(v.created_at).toLocaleString('es-ES', { dateStyle: 'short', timeStyle: 'short' })}</strong>
+                          <span className="cpdf-sub" style={{ fontSize: 11 }}>
+                            {' · '}{v.idioma === 'en' ? 'EN' : 'ES'}
+                            {v.plantilla ? ` · ${v.plantilla}` : ''}
+                            {v.paginas ? ` · ${v.paginas} pág${v.paginas > 1 ? 's' : ''}` : ''}
+                            {v.bytes ? ` · ${Math.round(v.bytes / 1024)} KB` : ''}
+                          </span>
+                        </div>
+                        <div className="cpdf-version__actions">
+                          <button type="button" className="cpdf-btn cpdf-btn--ghost"
+                            onClick={() => descargarVersion(v.id)}>Descargar</button>
+                          <button type="button" className="cpdf-btn cpdf-btn--ghost"
+                            onClick={() => descargarVersionYCargarConfig(v.id)}
+                            title="Carga la configuración (colores, plantilla, secciones) en el editor sin guardarla">
+                            Cargar configuración
+                          </button>
+                          <button type="button" className="cpdf-btn cpdf-manual__borrar"
+                            onClick={() => borrarVersionLocal(v.id)}>Borrar</button>
+                        </div>
+                      </li>
+                    ))}
+                  </ul>
+                )}
+              </>
+            )}
+          </details>
+        )}
+
         <div className="cpdf-actions">
           <button type="button" className="cpdf-btn cpdf-btn--ghost"
             onClick={guardar} disabled={guardando}>
@@ -1146,9 +1380,15 @@ export function CartaPdfEditor({ slug, volverA = null }) {
           </button>
           <button type="button" className="cpdf-btn cpdf-btn--primary"
             onClick={abrirImpresion}
-            disabled={hayCambios || guardando}
-            title={hayCambios ? 'Guarda los cambios primero' : 'Abre el PDF en una pestaña nueva'}>
-            {idiomaEditor === 'en' ? 'Descargar PDF (EN)' : 'Descargar PDF'}
+            disabled={hayCambios || guardando || generando}
+            title={hayCambios
+              ? 'Guarda los cambios primero'
+              : features.carta_pdf_servidor
+                ? 'Genera el PDF en el servidor y lo descarga'
+                : 'Abre el PDF en una pestaña nueva'}>
+            {generando
+              ? 'Generando PDF…'
+              : idiomaEditor === 'en' ? 'Descargar PDF (EN)' : 'Descargar PDF'}
           </button>
         </div>
       </aside>
