@@ -248,18 +248,62 @@ export async function renderizarPdfDeUrl(browser, url, { bypassSecret } = {}) {
       if (document.fonts && document.fonts.ready) await document.fonts.ready
     })
     stage = 'render'
-    const pdfBuffer = await page.pdf({
+
+    // ── Primera pasada: PDF intermedio para detectar rupturas ──
+    //
+    // La fragmentación real de columnas y páginas sólo existe en
+    // print. El getBoundingClientRect del DOM screen no refleja los
+    // cortes, así que no podemos saber en el navegador dónde insertar
+    // las cabeceras "(cont.)". Solución: generar el PDF, analizar sus
+    // coordenadas (x,y) y cruzarlas con la lista DOM de vinos. Ver
+    // app/lib/cartaPdfParserPdf.js para el detalle.
+    const pdfOpts = {
       format: 'A4',
       preferCSSPageSize: true,
       printBackground: true,
       margin: { top: 0, right: 0, bottom: 0, left: 0 },
-    })
-    // Conteo de páginas por parsing mínimo del buffer PDF (ver abajo).
-    // Antes usábamos pdfjs-dist pero en Node bajo Vercel falla por
-    // DOMMatrix/worker: el PDF salía con X-Pdf-Pages vacío y la
-    // columna `paginas` de carta_pdf_versiones se guardaba null.
+    }
+    const pdfIntermedio = await page.pdf(pdfOpts)
+
+    // Si el análisis o la inyección fallan, devolvemos pdfIntermedio
+    // tal cual: la carta sale sin "(cont.)" pero no se bloquea la
+    // entrega. Los detalles van al log para diagnóstico.
+    let cabecerasInyectadas = 0
+    try {
+      const listaVinos = await page.evaluate(
+        () => (typeof window.__cpdfListaVinos === 'function' ? window.__cpdfListaVinos() : [])
+      )
+      if (Array.isArray(listaVinos) && listaVinos.length >= 2) {
+        const { extraerItemsPorPagina, detectarRupturasDePdf } =
+          await import('./cartaPdfParserPdf.js')
+        const paginasItems = await extraerItemsPorPagina(pdfIntermedio)
+        const rupturas = detectarRupturasDePdf(paginasItems, listaVinos)
+        if (rupturas.length > 0) {
+          cabecerasInyectadas = await page.evaluate(
+            (idxs) => (typeof window.__cpdfInyectarContEnIndices === 'function'
+              ? window.__cpdfInyectarContEnIndices(idxs)
+              : 0),
+            rupturas.map(r => r.index),
+          )
+          // Reflow: la inserción de nodos altera el layout. Dos frames
+          // garantizan que page.pdf de abajo capture el DOM actualizado.
+          await page.evaluate(
+            () => new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)))
+          )
+        }
+      }
+    } catch (errCont) {
+      console.warn('[carta-pdf/cont-headers]', errCont?.message)
+    }
+
+    // ── Segunda pasada: PDF final (es el que se devuelve) ──
+    // Si no se inyectó nada, podemos reusar pdfIntermedio y evitar la
+    // segunda llamada a page.pdf (~1-2s menos).
+    const pdfBuffer = cabecerasInyectadas > 0
+      ? await page.pdf(pdfOpts)
+      : pdfIntermedio
     const paginas = contarPaginasPdf(pdfBuffer)
-    return { pdfBuffer, renderMs: Date.now() - t0, paginas }
+    return { pdfBuffer, renderMs: Date.now() - t0, paginas, cabecerasContinuacion: cabecerasInyectadas }
   } catch (err) {
     if (err && typeof err === 'object') err.stage = stage
     throw err

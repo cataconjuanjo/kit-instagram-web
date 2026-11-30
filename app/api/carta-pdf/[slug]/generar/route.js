@@ -51,7 +51,7 @@ export const dynamic = 'force-dynamic'
 
 const IDIOMAS_VALIDOS = new Set(['es', 'en'])
 
-function headersPdf({ msTotal, msLaunch, msRender, bytes, paginas, versionSaved, rateSoft }) {
+function headersPdf({ msTotal, msLaunch, msRender, bytes, paginas, versionSaved, rateSoft, cabecerasContinuacion }) {
   const h = {
     'content-type': 'application/pdf',
     'cache-control': 'private, no-store, max-age=0',
@@ -63,6 +63,7 @@ function headersPdf({ msTotal, msLaunch, msRender, bytes, paginas, versionSaved,
   }
   if (paginas != null) h['X-Pdf-Pages'] = String(paginas)
   if (rateSoft) h['X-Pdf-Rate-Limit-Soft'] = '1'
+  if (cabecerasContinuacion != null) h['X-Pdf-Cont-Headers'] = String(cabecerasContinuacion)
   return h
 }
 
@@ -171,7 +172,7 @@ export async function POST(req, { params }) {
     // error.stage para X-Pdf-Error-Stage y para los logs.
     const { browser: b, launchMs } = await launchChromium()
     browser = b
-    const { pdfBuffer, renderMs, paginas } = await renderizarPdfDeUrl(browser, printUrl, {
+    const { pdfBuffer, renderMs, paginas, cabecerasContinuacion } = await renderizarPdfDeUrl(browser, printUrl, {
       bypassSecret: process.env.VERCEL_AUTOMATION_BYPASS_SECRET || null,
     })
     // Guardar versión. No bloquea la respuesta si falla la migración.
@@ -213,6 +214,7 @@ export async function POST(req, { params }) {
           paginas,
           versionSaved: save.ok,
           rateSoft: rl.soft,
+          cabecerasContinuacion,
         }),
         'content-disposition': `attachment; filename="${nombreArchivo(slug, lang)}"`,
       },

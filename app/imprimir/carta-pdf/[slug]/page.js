@@ -26,7 +26,7 @@ import {
   normalizarOpcionesCartaPdf,
 } from '../../../lib/cartaPdfUtils'
 import { resolverTemaCarta } from '../../../lib/cartaPdfTema.js'
-import { inyectarHeadersContinuacion } from '../../../lib/cartaPdfContHeaders.js'
+import { sufijoContinuacion } from '../../../lib/cartaPdfContHeaders.js'
 import '../../../components/cartaImprimible/carta-imprimible.css'
 import './imprimir-shell.css'
 
@@ -200,14 +200,20 @@ export default function ImprimirCartaPdfPage() {
   // cargado y no hay error; antes de eso, puppeteer sigue esperando.
   // En el flujo de window.print() no afecta (el browser ignora el attr).
   //
-  // Además, antes de marcar ready, inyecta las cabeceras de
-  // continuación ("(cont.)") en cada sección que se parta entre
-  // columnas o páginas. Lo hacemos aquí para que:
-  //   (a) el PDF server-side las capture — puppeteer no dispara
-  //       data-cpdf-ready='1' hasta que terminamos.
-  //   (b) la ventana window.print() del flujo antiguo también las
-  //       vea — este useEffect se ejecuta antes del setTimeout del
-  //       auto-print.
+  // Nota (fix/carta-pdf-menores): la inyección automática de cabeceras
+  // de continuación "(cont.)" en el cliente NO funciona en modo screen
+  // porque la fragmentación de columnas y páginas que ocurre en print
+  // es distinta: en screen con `columns:2; column-fill:balance` la
+  // sección "Tintos" cabe entera en la col izquierda del viewport
+  // 1240px, y en print se parte entre col derecha pág 1 y col izq
+  // pág 2 en A4 (viewport 794pt). Por eso delegamos la detección al
+  // SERVIDOR (ver cartaPdfServidor.js → renderizarPdfDeUrl), que:
+  //   1) genera un PDF intermedio,
+  //   2) analiza las coordenadas (x,y) de cada vino con pdf-parse,
+  //   3) decide dónde inyectar llamando a __cpdfInyectarContEnIndices,
+  //   4) regenera el PDF definitivo con las cabeceras.
+  // Aquí sólo exponemos los dos helpers que el servidor usa y
+  // marcamos data-cpdf-ready='1' en cuanto el DOM está pintado.
   useEffect(() => {
     if (typeof document === 'undefined') return
     const listo = !cargando && !error && !!datos?.restaurante
@@ -216,30 +222,73 @@ export default function ImprimirCartaPdfPage() {
       return
     }
     let cancelado = false
-    async function preparar() {
+    const sufijo = sufijoContinuacion(lang)
+    // Helper 1: devuelve la lista de vinos en orden DOM, cada uno con
+    // su nombre (textContent) y la seccionLabel a la que pertenece. El
+    // servidor cruzará esta lista con las coordenadas del PDF.
+    window.__cpdfListaVinos = () => {
+      const secciones = Array.from(document.querySelectorAll('.cpdf-section'))
+      const lista = []
+      let index = 0
+      for (const sec of secciones) {
+        const seccionLabel = sec.querySelector('.cpdf-section__title')?.textContent || ''
+        const vinos = sec.querySelectorAll(':scope > .cpdf-vino, :scope > .cpdf-section__grupo > .cpdf-vino')
+        for (const v of vinos) {
+          const nombre = v.querySelector('.cpdf-vino__nombre')?.textContent || ''
+          lista.push({ nombre, seccionLabel, index: index++ })
+        }
+      }
+      return lista
+    }
+    // Helper 2: inyecta cabeceras clonadas antes de los vinos en los
+    // índices indicados (orden DOM global, el mismo que devuelve
+    // __cpdfListaVinos). Idempotente: limpia las cabeceras --cont
+    // previas antes de inyectar.
+    window.__cpdfInyectarContEnIndices = (indices) => {
+      document.querySelectorAll('.cpdf-section__header--cont').forEach(n => n.remove())
+      const secciones = Array.from(document.querySelectorAll('.cpdf-section'))
+      // Reconstruye el array paralelo (sec, header, v) en el mismo
+      // orden en que __cpdfListaVinos lo generó.
+      const entradas = []
+      for (const sec of secciones) {
+        const header = sec.querySelector(':scope > .cpdf-section__header')
+        const vinos = sec.querySelectorAll(':scope > .cpdf-vino, :scope > .cpdf-section__grupo > .cpdf-vino')
+        for (const v of vinos) entradas.push({ header, v })
+      }
+      // Insertamos de atrás hacia delante para no invalidar índices.
+      const ordenados = Array.from(new Set(indices)).sort((a, b) => b - a)
+      let insertadas = 0
+      for (const idx of ordenados) {
+        const entry = entradas[idx]
+        if (!entry || !entry.header || !entry.v || !entry.v.parentNode) continue
+        const clon = entry.header.cloneNode(true)
+        clon.classList.add('cpdf-section__header--cont')
+        clon.setAttribute('aria-hidden', 'true')
+        const titulo = clon.querySelector('.cpdf-section__title')
+        if (titulo) titulo.textContent = `${titulo.textContent || ''}${sufijo}`
+        entry.v.parentNode.insertBefore(clon, entry.v)
+        insertadas++
+      }
+      return insertadas
+    }
+    // Esperamos a que las fuentes carguen antes de marcar ready — así
+    // puppeteer mide con la tipografía ya aplicada (si no, los anchos
+    // de los nombres cambian entre la primera page.pdf y la segunda).
+    async function marcarReady() {
       try {
         if (document.fonts?.ready) await document.fonts.ready
       } catch {}
       if (cancelado) return
-      // Primer intento tras fuentes listas.
-      inyectarHeadersContinuacion(document, { idioma: lang })
-      // Dos pasadas extra con requestAnimationFrame: la inyección de
-      // un header puede desplazar vinos a la siguiente columna y crear
-      // nuevas rupturas. Dos frames son suficientes para estabilizar
-      // sin riesgo de bucle (el conjunto de rupturas es monotónico:
-      // insertar headers sólo añade altura, nunca la quita).
-      await new Promise(r => requestAnimationFrame(r))
-      if (cancelado) return
-      inyectarHeadersContinuacion(document, { idioma: lang })
-      await new Promise(r => requestAnimationFrame(r))
-      if (cancelado) return
-      inyectarHeadersContinuacion(document, { idioma: lang })
       document.documentElement.setAttribute('data-cpdf-ready', '1')
     }
-    preparar()
+    marcarReady()
     return () => {
       cancelado = true
       document.documentElement.removeAttribute('data-cpdf-ready')
+      try {
+        delete window.__cpdfListaVinos
+        delete window.__cpdfInyectarContEnIndices
+      } catch {}
     }
   }, [cargando, error, datos, lang])
 
