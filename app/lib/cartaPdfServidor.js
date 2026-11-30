@@ -254,17 +254,11 @@ export async function renderizarPdfDeUrl(browser, url, { bypassSecret } = {}) {
       printBackground: true,
       margin: { top: 0, right: 0, bottom: 0, left: 0 },
     })
-    // Buffer de pdf-lib/pdfjs para contar páginas (barato).
-    let paginas = null
-    try {
-      const { getDocument } = await import('pdfjs-dist/legacy/build/pdf.mjs')
-      const doc = await getDocument({
-        data: new Uint8Array(pdfBuffer),
-        isEvalSupported: false,
-        useSystemFonts: false,
-      }).promise
-      paginas = doc.numPages
-    } catch { /* no bloqueamos la entrega del PDF por un fallo contando */ }
+    // Conteo de páginas por parsing mínimo del buffer PDF (ver abajo).
+    // Antes usábamos pdfjs-dist pero en Node bajo Vercel falla por
+    // DOMMatrix/worker: el PDF salía con X-Pdf-Pages vacío y la
+    // columna `paginas` de carta_pdf_versiones se guardaba null.
+    const paginas = contarPaginasPdf(pdfBuffer)
     return { pdfBuffer, renderMs: Date.now() - t0, paginas }
   } catch (err) {
     if (err && typeof err === 'object') err.stage = stage
@@ -277,4 +271,54 @@ export async function renderizarPdfDeUrl(browser, url, { bypassSecret } = {}) {
 export async function cerrarBrowser(browser) {
   if (!browser) return
   try { await browser.close() } catch {}
+}
+
+/**
+ * Cuenta las páginas de un buffer PDF sin dependencias externas.
+ *
+ * Estrategia:
+ *   1) Busca el `/Count N` del nodo raíz `/Type /Pages` (el valor más
+ *      alto encontrado, ya que los sub-árboles tienen Count menor).
+ *   2) Si no encuentra, cuenta ocurrencias de `/Type /Page` (hoja).
+ *
+ * Decodifica como latin1 para preservar los bytes del PDF como chars.
+ * Devuelve null si no detecta ninguno de los dos patrones (PDF
+ * malformado o inesperado) — el caller no bloquea la respuesta.
+ *
+ * NOTA: no intenta descomprimir streams (FlateDecode) ni parsear
+ * objetos cifrados. Los PDFs generados por Chromium headless con
+ * page.pdf() dejan el catálogo y el árbol de páginas en claro, así que
+ * la heurística es fiable para este caso de uso.
+ */
+export function contarPaginasPdf(buffer) {
+  if (!buffer) return null
+  try {
+    const u8 = buffer instanceof Uint8Array
+      ? buffer
+      : (buffer && typeof buffer.byteLength === 'number')
+        ? new Uint8Array(buffer)
+        : null
+    if (!u8 || u8.length === 0) return null
+    const s = Buffer.from(u8).toString('latin1')
+    // 1) `/Type /Pages ... /Count N` — el total está en el nodo raíz.
+    //    Algunos escritores invierten el orden (Count antes que Type),
+    //    así que aceptamos ambas.
+    const reA = /\/Type\s*\/Pages\b[^>]*?\/Count\s+(\d+)/g
+    const reB = /\/Count\s+(\d+)[^>]*?\/Type\s*\/Pages\b/g
+    let maxCount = 0
+    for (const re of [reA, reB]) {
+      let m
+      while ((m = re.exec(s)) !== null) {
+        const n = parseInt(m[1], 10)
+        if (Number.isFinite(n) && n > maxCount) maxCount = n
+      }
+    }
+    if (maxCount > 0) return maxCount
+    // 2) Fallback: cuenta objetos `/Type /Page` (hoja, sin la 's').
+    //    El lookahead `(?!s)` excluye matches de "/Type /Pages".
+    const hojas = s.match(/\/Type\s*\/Page(?!s)\b/g)
+    return hojas ? hojas.length : null
+  } catch {
+    return null
+  }
 }
