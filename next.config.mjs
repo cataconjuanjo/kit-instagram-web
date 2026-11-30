@@ -51,6 +51,11 @@ const CSP = [
 
 const nextConfig = {
   productionBrowserSourceMaps: false,
+  // F4 — paquetes nativos que deben quedar fuera del bundle del servidor
+  // porque usan binarios (.br comprimidos de Chromium) y ffi. Next 16 ya
+  // los incluye en la lista automática, pero los declaramos explícitamente
+  // para que falle ruidosamente si alguna versión deja de reconocerlos.
+  serverExternalPackages: ['@sparticuz/chromium', 'puppeteer-core'],
   async headers() {
     const noIndexProposal = [
       { key: 'X-Robots-Tag', value: 'noindex, nofollow, noarchive' },

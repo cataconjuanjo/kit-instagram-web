@@ -113,7 +113,15 @@ export async function GET(req, { params }) {
       activo: true,
     }))
 
-    return Response.json({ restaurante, vinos }, { headers: noStoreHeaders() })
+    // F4 — expone al cliente qué capacidades del servidor están
+    // activas, para que el editor decida si usar el flujo nuevo
+    // (PDF servidor) o el antiguo (window.print). NO devolvemos
+    // secretos, solo flags booleanos. Flag OFF por defecto en
+    // producción; se activa por despliegue (preview de la rama).
+    const features = {
+      carta_pdf_servidor: process.env.CARTA_PDF_SERVIDOR === '1' || process.env.CARTA_PDF_SERVIDOR === 'true',
+    }
+    return Response.json({ restaurante, vinos, features }, { headers: noStoreHeaders() })
   } catch (err) {
     console.error('[carta-pdf/datos GET]', err)
     return Response.json({ error: 'No se pudieron cargar los datos del editor.' }, { status: 500, headers: noStoreHeaders() })

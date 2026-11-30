@@ -461,3 +461,30 @@
   max-width: 100%;
 }
 .cpdf-manual__vino-actions button:disabled { opacity: 0.4; cursor: not-allowed; }
+
+/* F4 — Versiones guardadas */
+.cpdf-versiones {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.cpdf-version {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 8px 10px;
+  border: 1px solid #e5e5ea;
+  border-radius: 6px;
+  background: #fafafa;
+}
+.cpdf-version__meta { display: flex; flex-direction: column; min-width: 0; }
+.cpdf-version__meta strong { font-size: 13px; }
+.cpdf-version__actions {
+  display: flex;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+.cpdf-version__actions button { font-size: 11px; padding: 3px 8px; }
