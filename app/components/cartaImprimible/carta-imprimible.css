@@ -299,6 +299,22 @@
   break-before: avoid-column;
   break-before: avoid;
 }
+
+/*
+ * Cabecera de CONTINUACIÓN: clon del header que inyecta
+ * app/lib/cartaPdfContHeaders.js justo antes del primer vino tras una
+ * ruptura de columna o página. Mismo look que el header original — el
+ * sufijo "(cont.)" avisa al lector que la sección viene de antes. El
+ * margen superior se anula (ya hay padding natural al inicio de
+ * columna) y el margin-bottom se mantiene idéntico al header normal
+ * para no romper la densidad automática. break-before:avoid garantiza
+ * que el motor no vuelva a mover la cabecera a la columna anterior.
+ */
+.cpdf-section__header--cont {
+  margin-top: 0;
+  break-before: avoid-column;
+  break-before: avoid;
+}
 .cpdf-section__title { font-weight: 700; }
 .cpdf-section__labels {
   font-size: 7pt;

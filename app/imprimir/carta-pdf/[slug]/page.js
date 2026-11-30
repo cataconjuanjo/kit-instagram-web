@@ -26,6 +26,7 @@ import {
   normalizarOpcionesCartaPdf,
 } from '../../../lib/cartaPdfUtils'
 import { resolverTemaCarta } from '../../../lib/cartaPdfTema.js'
+import { inyectarHeadersContinuacion } from '../../../lib/cartaPdfContHeaders.js'
 import '../../../components/cartaImprimible/carta-imprimible.css'
 import './imprimir-shell.css'
 
@@ -198,14 +199,49 @@ export default function ImprimirCartaPdfPage() {
   // PDF. Lo ponemos en <html data-cpdf-ready="1"> solo cuando ya hemos
   // cargado y no hay error; antes de eso, puppeteer sigue esperando.
   // En el flujo de window.print() no afecta (el browser ignora el attr).
+  //
+  // Además, antes de marcar ready, inyecta las cabeceras de
+  // continuación ("(cont.)") en cada sección que se parta entre
+  // columnas o páginas. Lo hacemos aquí para que:
+  //   (a) el PDF server-side las capture — puppeteer no dispara
+  //       data-cpdf-ready='1' hasta que terminamos.
+  //   (b) la ventana window.print() del flujo antiguo también las
+  //       vea — este useEffect se ejecuta antes del setTimeout del
+  //       auto-print.
   useEffect(() => {
     if (typeof document === 'undefined') return
     const listo = !cargando && !error && !!datos?.restaurante
-    document.documentElement.setAttribute('data-cpdf-ready', listo ? '1' : '0')
+    if (!listo) {
+      document.documentElement.setAttribute('data-cpdf-ready', '0')
+      return
+    }
+    let cancelado = false
+    async function preparar() {
+      try {
+        if (document.fonts?.ready) await document.fonts.ready
+      } catch {}
+      if (cancelado) return
+      // Primer intento tras fuentes listas.
+      inyectarHeadersContinuacion(document, { idioma: lang })
+      // Dos pasadas extra con requestAnimationFrame: la inyección de
+      // un header puede desplazar vinos a la siguiente columna y crear
+      // nuevas rupturas. Dos frames son suficientes para estabilizar
+      // sin riesgo de bucle (el conjunto de rupturas es monotónico:
+      // insertar headers sólo añade altura, nunca la quita).
+      await new Promise(r => requestAnimationFrame(r))
+      if (cancelado) return
+      inyectarHeadersContinuacion(document, { idioma: lang })
+      await new Promise(r => requestAnimationFrame(r))
+      if (cancelado) return
+      inyectarHeadersContinuacion(document, { idioma: lang })
+      document.documentElement.setAttribute('data-cpdf-ready', '1')
+    }
+    preparar()
     return () => {
+      cancelado = true
       document.documentElement.removeAttribute('data-cpdf-ready')
     }
-  }, [cargando, error, datos])
+  }, [cargando, error, datos, lang])
 
   if (cargando) {
     return <main className={bodyClass} style={styleRoot}><p className="cpdf-print-msg">Cargando…</p></main>
