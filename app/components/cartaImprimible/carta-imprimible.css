@@ -299,6 +299,37 @@
   break-before: avoid-column;
   break-before: avoid;
 }
+
+/*
+ * Cabecera de CONTINUACIÓN: clon del header que inyecta el servidor
+ * (cartaPdfServidor.js → inyectarCabecerasYEstabilizar) justo antes
+ * del primer vino tras una ruptura de columna o página. Mismo look
+ * que el header original — el sufijo "(cont.)" avisa al lector que
+ * la sección viene de antes. El margen superior se anula (ya hay
+ * padding natural al inicio de columna) y el margin-bottom se
+ * mantiene idéntico al header normal para no romper la densidad
+ * automática.
+ *
+ * `data-ruptura` fija el break-before adecuado:
+ *   - "columna": el motor fuerza un salto de columna ANTES del
+ *     header, de modo que el header queda como primer elemento de
+ *     la nueva columna. Sin este break, `column-fill:balance`
+ *     redistribuye al insertar el header y empuja un vino de la
+ *     columna izquierda a la derecha por encima del header,
+ *     dejando el "(cont.)" a media columna.
+ *   - "pagina": lo mismo para rupturas entre páginas.
+ */
+.cpdf-section__header--cont {
+  margin-top: 0;
+}
+.cpdf-section__header--cont[data-ruptura="columna"] {
+  break-before: column;
+  page-break-before: always;
+}
+.cpdf-section__header--cont[data-ruptura="pagina"] {
+  break-before: page;
+  page-break-before: always;
+}
 .cpdf-section__title { font-weight: 700; }
 .cpdf-section__labels {
   font-size: 7pt;

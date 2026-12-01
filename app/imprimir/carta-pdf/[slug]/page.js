@@ -26,6 +26,7 @@ import {
   normalizarOpcionesCartaPdf,
 } from '../../../lib/cartaPdfUtils'
 import { resolverTemaCarta } from '../../../lib/cartaPdfTema.js'
+import { sufijoContinuacion } from '../../../lib/cartaPdfContHeaders.js'
 import '../../../components/cartaImprimible/carta-imprimible.css'
 import './imprimir-shell.css'
 
@@ -198,14 +199,119 @@ export default function ImprimirCartaPdfPage() {
   // PDF. Lo ponemos en <html data-cpdf-ready="1"> solo cuando ya hemos
   // cargado y no hay error; antes de eso, puppeteer sigue esperando.
   // En el flujo de window.print() no afecta (el browser ignora el attr).
+  //
+  // Nota (fix/carta-pdf-menores): la inyección automática de cabeceras
+  // de continuación "(cont.)" en el cliente NO funciona en modo screen
+  // porque la fragmentación de columnas y páginas que ocurre en print
+  // es distinta: en screen con `columns:2; column-fill:balance` la
+  // sección "Tintos" cabe entera en la col izquierda del viewport
+  // 1240px, y en print se parte entre col derecha pág 1 y col izq
+  // pág 2 en A4 (viewport 794pt). Por eso delegamos la detección al
+  // SERVIDOR (ver cartaPdfServidor.js → renderizarPdfDeUrl), que:
+  //   1) genera un PDF intermedio,
+  //   2) analiza las coordenadas (x,y) de cada vino con pdf-parse,
+  //   3) decide dónde inyectar llamando a __cpdfInyectarContEnIndices,
+  //   4) regenera el PDF definitivo con las cabeceras.
+  // Aquí sólo exponemos los dos helpers que el servidor usa y
+  // marcamos data-cpdf-ready='1' en cuanto el DOM está pintado.
   useEffect(() => {
     if (typeof document === 'undefined') return
     const listo = !cargando && !error && !!datos?.restaurante
-    document.documentElement.setAttribute('data-cpdf-ready', listo ? '1' : '0')
-    return () => {
-      document.documentElement.removeAttribute('data-cpdf-ready')
+    if (!listo) {
+      document.documentElement.setAttribute('data-cpdf-ready', '0')
+      return
     }
-  }, [cargando, error, datos])
+    let cancelado = false
+    const sufijo = sufijoContinuacion(lang)
+    // Helper 1: devuelve la lista de vinos en orden DOM, cada uno con
+    // su nombre (textContent) y la seccionLabel a la que pertenece. El
+    // servidor cruzará esta lista con las coordenadas del PDF.
+    window.__cpdfListaVinos = () => {
+      const secciones = Array.from(document.querySelectorAll('.cpdf-section'))
+      const lista = []
+      let index = 0
+      for (const sec of secciones) {
+        const seccionLabel = sec.querySelector('.cpdf-section__title')?.textContent || ''
+        const vinos = sec.querySelectorAll(':scope > .cpdf-vino, :scope > .cpdf-section__grupo > .cpdf-vino')
+        for (const v of vinos) {
+          const nombre = v.querySelector('.cpdf-vino__nombre')?.textContent || ''
+          lista.push({ nombre, seccionLabel, index: index++ })
+        }
+      }
+      return lista
+    }
+    // Helper 2: inyecta cabeceras clonadas antes de los vinos en los
+    // índices indicados (orden DOM global, el mismo que devuelve
+    // __cpdfListaVinos). Idempotente: limpia las cabeceras --cont
+    // previas antes de inyectar.
+    //
+    // Acepta cada entrada como objeto `{index, tipo:'columna'|'pagina'}`
+    // o como número (equivalente a `{index, tipo:'columna'}`). El
+    // `tipo` se escribe como `data-ruptura` en el header clonado para
+    // que el CSS aplique `break-before: column|page`, forzando al
+    // motor a hacer el salto ANTES del header. Sin ese break, el
+    // column-fill:balance redistribuye y empuja un vino de col izq a
+    // col der por encima del header — el header queda a mitad de
+    // columna. Ver verificación en scratchpad/_diag_reflow.mjs del
+    // commit de este fix.
+    window.__cpdfInyectarContEnIndices = (items) => {
+      document.querySelectorAll('.cpdf-section__header--cont').forEach(n => n.remove())
+      const secciones = Array.from(document.querySelectorAll('.cpdf-section'))
+      // Reconstruye el array paralelo (sec, header, v) en el mismo
+      // orden en que __cpdfListaVinos lo generó.
+      const entradas = []
+      for (const sec of secciones) {
+        const header = sec.querySelector(':scope > .cpdf-section__header')
+        const vinos = sec.querySelectorAll(':scope > .cpdf-vino, :scope > .cpdf-section__grupo > .cpdf-vino')
+        for (const v of vinos) entradas.push({ header, v })
+      }
+      const normalizados = (Array.isArray(items) ? items : [])
+        .map(it => (typeof it === 'number' ? { index: it, tipo: 'columna' } : it))
+        .filter(it => it && Number.isInteger(it.index))
+      // De-dup por index, el primero gana.
+      const vistos = new Set()
+      const unicos = []
+      for (const it of normalizados) {
+        if (!vistos.has(it.index)) { vistos.add(it.index); unicos.push(it) }
+      }
+      // Insertamos de atrás hacia delante para no invalidar índices.
+      const ordenados = unicos.sort((a, b) => b.index - a.index)
+      let insertadas = 0
+      for (const it of ordenados) {
+        const entry = entradas[it.index]
+        if (!entry || !entry.header || !entry.v || !entry.v.parentNode) continue
+        const clon = entry.header.cloneNode(true)
+        clon.classList.add('cpdf-section__header--cont')
+        clon.setAttribute('aria-hidden', 'true')
+        const tipo = it.tipo === 'pagina' ? 'pagina' : 'columna'
+        clon.setAttribute('data-ruptura', tipo)
+        const titulo = clon.querySelector('.cpdf-section__title')
+        if (titulo) titulo.textContent = `${titulo.textContent || ''}${sufijo}`
+        entry.v.parentNode.insertBefore(clon, entry.v)
+        insertadas++
+      }
+      return insertadas
+    }
+    // Esperamos a que las fuentes carguen antes de marcar ready — así
+    // puppeteer mide con la tipografía ya aplicada (si no, los anchos
+    // de los nombres cambian entre la primera page.pdf y la segunda).
+    async function marcarReady() {
+      try {
+        if (document.fonts?.ready) await document.fonts.ready
+      } catch {}
+      if (cancelado) return
+      document.documentElement.setAttribute('data-cpdf-ready', '1')
+    }
+    marcarReady()
+    return () => {
+      cancelado = true
+      document.documentElement.removeAttribute('data-cpdf-ready')
+      try {
+        delete window.__cpdfListaVinos
+        delete window.__cpdfInyectarContEnIndices
+      } catch {}
+    }
+  }, [cargando, error, datos, lang])
 
   if (cargando) {
     return <main className={bodyClass} style={styleRoot}><p className="cpdf-print-msg">Cargando…</p></main>
