@@ -135,11 +135,19 @@ export function detectarRupturasDePdf(paginasItems, vinosDom, { anchoPagina = 59
     if (!u) continue
     if (prev && u.seccionLabel === prev.seccionLabel) {
       if (u.pagina !== prev.pagina || u.columna !== prev.columna) {
+        // El TIPO determina qué CSS `break-before` aplicar al header
+        // inyectado para que quede al INICIO de la columna/página sin
+        // que el reflow lo desplace. Rupturas de página necesitan
+        // `break-before:page`; rupturas de columna (misma página),
+        // `break-before:column`. Ver el fix de convergencia en
+        // cartaPdfServidor.js → inyectarCabecerasYEstabilizar.
+        const tipo = u.pagina !== prev.pagina ? 'pagina' : 'columna'
         rupturas.push({
           index: u.index,
           seccionLabel: u.seccionLabel,
           pagina: u.pagina,
           columna: u.columna,
+          tipo,
         })
       }
     }

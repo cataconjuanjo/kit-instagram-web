@@ -65,6 +65,26 @@ function paginasPdf(...pags) {
 
 // En A4 (595pt ancho) la mitad es 297.5 → col izq x<298, der x>=298.
 
+test('cada ruptura marca su tipo: columna vs pagina', () => {
+  // Pag 1: col izq (Tintos) → col der (Tintos). Pag 2: col izq (Tintos continúa).
+  const paginas = paginasPdf(
+    [
+      ['ARDAL', 40, 700], ['ARTIGAS', 40, 660],
+      ['ASTRALES', 312, 700], ['BERNABELEVA', 312, 660],
+    ],
+    [
+      ['CONTADOR', 40, 700], ['DAROCAS', 40, 660],
+    ],
+  )
+  const dom = vinos(['Tintos', ['Ardal', 'Artigas', 'Astrales', 'Bernabeleva', 'Contador', 'Darocas']])
+  const rupturas = detectarRupturasDePdf(paginas, dom)
+  assert.equal(rupturas.length, 2)
+  assert.equal(rupturas[0].tipo, 'columna',
+    'ruptura mismo pag con cambio de columna → tipo=columna')
+  assert.equal(rupturas[1].tipo, 'pagina',
+    'ruptura con cambio de página → tipo=pagina (aunque columna también cambie)')
+})
+
 test('caso Casa Marisma real: Tintos se parte entre col izq y col der pág 1', () => {
   // Pag 1: col izq tiene vinos 1-5 de Tintos (x=40); col der tiene
   // vinos 6-10 de Tintos (x=312). Pag 2: col izq tiene blancos

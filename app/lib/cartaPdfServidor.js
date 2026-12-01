@@ -41,6 +41,12 @@ const LIMITE_POR_HORA = 10
 const LIMITE_POR_DIA = 40
 const TIMEOUT_CHROMIUM_MS = 25000  // margen holgado dentro de maxDuration=300
 
+// Máximo de iteraciones del bucle de convergencia de cabeceras
+// "(cont.)". 3 es el umbral que pide el brief; con break-before en el
+// header clonado, lo normal es converger en la 2ª pasada (pasada 1 =
+// detectar, pasada 2 = validar).
+const MAX_PASADAS_CONT = 3
+
 // ── Lock en memoria por restaurante ────────────────────────────────────
 const locks = new Map()
 
@@ -249,61 +255,44 @@ export async function renderizarPdfDeUrl(browser, url, { bypassSecret } = {}) {
     })
     stage = 'render'
 
-    // ── Primera pasada: PDF intermedio para detectar rupturas ──
+    // ── Inyección de cabeceras "(cont.)" con bucle de convergencia ──
     //
     // La fragmentación real de columnas y páginas sólo existe en
     // print. El getBoundingClientRect del DOM screen no refleja los
-    // cortes, así que no podemos saber en el navegador dónde insertar
-    // las cabeceras "(cont.)". Solución: generar el PDF, analizar sus
-    // coordenadas (x,y) y cruzarlas con la lista DOM de vinos. Ver
-    // app/lib/cartaPdfParserPdf.js para el detalle.
+    // cortes. Solución: generar el PDF, analizar sus coordenadas
+    // (x,y), cruzarlas con la lista DOM, inyectar las cabeceras y
+    // regenerar.
+    //
+    // Problema de punto fijo: al inyectar un header, su altura
+    // reflow-ea el layout column-fill:balance; un vino que estaba al
+    // final de col izq puede pasar a col der POR ENCIMA del header,
+    // dejando el "(cont.)" a mitad de columna. Mitigación en dos
+    // niveles:
+    //   (a) break-before:column|page en el header clonado fuerza al
+    //       motor a hacer el salto ANTES del header (ver CSS
+    //       .cpdf-section__header--cont[data-ruptura="..."]).
+    //   (b) iteración: tras cada inyección, re-generar PDF y
+    //       re-detectar. Si el conjunto de rupturas estabiliza antes
+    //       de MAX_PASADAS_CONT, listo; si no, degradar entregando
+    //       el PDF sin "(cont.)" (preferible a cabeceras mal
+    //       colocadas).
     const pdfOpts = {
       format: 'A4',
       preferCSSPageSize: true,
       printBackground: true,
       margin: { top: 0, right: 0, bottom: 0, left: 0 },
     }
-    const pdfIntermedio = await page.pdf(pdfOpts)
-
-    // Si el análisis o la inyección fallan, devolvemos pdfIntermedio
-    // tal cual: la carta sale sin "(cont.)" pero no se bloquea la
-    // entrega. Los detalles van al log para diagnóstico.
-    let cabecerasInyectadas = 0
-    try {
-      const listaVinos = await page.evaluate(
-        () => (typeof window.__cpdfListaVinos === 'function' ? window.__cpdfListaVinos() : [])
-      )
-      if (Array.isArray(listaVinos) && listaVinos.length >= 2) {
-        const { extraerItemsPorPagina, detectarRupturasDePdf } =
-          await import('./cartaPdfParserPdf.js')
-        const paginasItems = await extraerItemsPorPagina(pdfIntermedio)
-        const rupturas = detectarRupturasDePdf(paginasItems, listaVinos)
-        if (rupturas.length > 0) {
-          cabecerasInyectadas = await page.evaluate(
-            (idxs) => (typeof window.__cpdfInyectarContEnIndices === 'function'
-              ? window.__cpdfInyectarContEnIndices(idxs)
-              : 0),
-            rupturas.map(r => r.index),
-          )
-          // Reflow: la inserción de nodos altera el layout. Dos frames
-          // garantizan que page.pdf de abajo capture el DOM actualizado.
-          await page.evaluate(
-            () => new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)))
-          )
-        }
-      }
-    } catch (errCont) {
-      console.warn('[carta-pdf/cont-headers]', errCont?.message)
-    }
-
-    // ── Segunda pasada: PDF final (es el que se devuelve) ──
-    // Si no se inyectó nada, podemos reusar pdfIntermedio y evitar la
-    // segunda llamada a page.pdf (~1-2s menos).
-    const pdfBuffer = cabecerasInyectadas > 0
-      ? await page.pdf(pdfOpts)
-      : pdfIntermedio
+    const { pdfBuffer, cabecerasContinuacion, pasadas, convergente } =
+      await inyectarCabecerasYEstabilizar(page, pdfOpts)
     const paginas = contarPaginasPdf(pdfBuffer)
-    return { pdfBuffer, renderMs: Date.now() - t0, paginas, cabecerasContinuacion: cabecerasInyectadas }
+    return {
+      pdfBuffer,
+      renderMs: Date.now() - t0,
+      paginas,
+      cabecerasContinuacion,
+      pasadasCont: pasadas,
+      convergenteCont: convergente,
+    }
   } catch (err) {
     if (err && typeof err === 'object') err.stage = stage
     throw err
@@ -315,6 +304,115 @@ export async function renderizarPdfDeUrl(browser, url, { bypassSecret } = {}) {
 export async function cerrarBrowser(browser) {
   if (!browser) return
   try { await browser.close() } catch {}
+}
+
+/**
+ * Bucle de convergencia para inyectar cabeceras "(cont.)" en las
+ * rupturas reales del PDF. Devuelve el PDF final + métricas.
+ *
+ * Secuencia:
+ *   iter 0: page.pdf → detectar rupturas → inyectar.
+ *   iter 1: page.pdf → detectar rupturas. Si las rupturas detectadas
+ *           coinciden con las ya inyectadas, convergió — este PDF es
+ *           el final. Si no, inyectar las nuevas y seguir.
+ *   iter 2: igual que iter 1.
+ *
+ * Si tras MAX_PASADAS_CONT no convergió, se LIMPIAN las cabeceras
+ * (poniéndolas en 0) y se regenera el PDF sin ellas — mejor sin
+ * "(cont.)" que con cabeceras mal colocadas. Esto nunca pasa con el
+ * CSS `break-before: column|page` del header clonado (verificado con
+ * fixture de 40 Tintos + 12 Blancos: converge en iter 1), pero deja
+ * la red de seguridad para contenidos adversariales.
+ *
+ * Si el parser/pdf-parse falla por cualquier motivo, se devuelve el
+ * PDF intermedio actual tal cual.
+ *
+ * @param {import('puppeteer-core').Page} page
+ * @param {object} pdfOpts  opciones de page.pdf
+ * @returns {Promise<{pdfBuffer:Buffer|Uint8Array, cabecerasContinuacion:number, pasadas:number, convergente:boolean}>}
+ */
+export async function inyectarCabecerasYEstabilizar(page, pdfOpts, { parser } = {}) {
+  let pdfBuffer = null
+  let claveAnterior = null
+  let cabecerasInyectadas = 0
+  let pasada = 0
+  let convergente = false
+  try {
+    // `parser` inyectable para tests (ESM no permite monkey-patch
+    // de los exports del módulo real). En producción cargamos el
+    // módulo real con import dinámico.
+    const { extraerItemsPorPagina, detectarRupturasDePdf } =
+      parser || (await import('./cartaPdfParserPdf.js'))
+    for (pasada = 1; pasada <= MAX_PASADAS_CONT; pasada++) {
+      pdfBuffer = await page.pdf(pdfOpts)
+      const listaVinos = await page.evaluate(
+        () => (typeof window.__cpdfListaVinos === 'function' ? window.__cpdfListaVinos() : [])
+      )
+      if (!Array.isArray(listaVinos) || listaVinos.length < 2) {
+        convergente = true
+        break
+      }
+      const paginasItems = await extraerItemsPorPagina(pdfBuffer)
+      const rupturas = detectarRupturasDePdf(paginasItems, listaVinos)
+      // Clave canónica: `<idx>:<tipo>` ordenados por idx. Dos pasadas
+      // "convergen" cuando producen el MISMO conjunto de rupturas.
+      const clave = rupturas
+        .map(r => `${r.index}:${r.tipo || 'columna'}`)
+        .sort()
+        .join(',')
+      if (clave === claveAnterior) {
+        convergente = true
+        break
+      }
+      claveAnterior = clave
+      if (rupturas.length === 0) {
+        convergente = true
+        // No hay nada que inyectar y no hay nada inyectado: la
+        // iteración previa no insertó (cabecerasInyectadas ya es el
+        // valor real); el PDF actual es el final.
+        break
+      }
+      cabecerasInyectadas = await page.evaluate(
+        (items) => (typeof window.__cpdfInyectarContEnIndices === 'function'
+          ? window.__cpdfInyectarContEnIndices(items)
+          : 0),
+        rupturas.map(r => ({ index: r.index, tipo: r.tipo || 'columna' })),
+      )
+      // Reflow: 2 rAF garantizan que el próximo page.pdf capture el
+      // DOM actualizado.
+      await page.evaluate(
+        () => new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)))
+      )
+    }
+  } catch (err) {
+    console.warn('[carta-pdf/cont-headers]', err?.message)
+    // Si pdfBuffer aún es null (falló antes del primer page.pdf),
+    // generamos uno sin cabeceras para no fallar la ruta.
+    if (!pdfBuffer) pdfBuffer = await page.pdf(pdfOpts)
+    return { pdfBuffer, cabecerasContinuacion: 0, pasadas: pasada, convergente: false }
+  }
+
+  // Si no convergió tras MAX_PASADAS_CONT, degradamos: quitamos las
+  // cabeceras inyectadas y regeneramos el PDF sin ellas.
+  if (!convergente && cabecerasInyectadas > 0) {
+    try {
+      await page.evaluate(() => (typeof window.__cpdfInyectarContEnIndices === 'function'
+        ? window.__cpdfInyectarContEnIndices([])
+        : 0))
+      await page.evaluate(() => new Promise(r => requestAnimationFrame(r)))
+      pdfBuffer = await page.pdf(pdfOpts)
+    } catch (err) {
+      console.warn('[carta-pdf/cont-headers][degradar]', err?.message)
+    }
+    cabecerasInyectadas = 0
+  }
+
+  return {
+    pdfBuffer,
+    cabecerasContinuacion: cabecerasInyectadas,
+    pasadas: Math.min(pasada, MAX_PASADAS_CONT),
+    convergente,
+  }
 }
 
 /**

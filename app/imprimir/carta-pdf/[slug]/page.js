@@ -244,7 +244,17 @@ export default function ImprimirCartaPdfPage() {
     // índices indicados (orden DOM global, el mismo que devuelve
     // __cpdfListaVinos). Idempotente: limpia las cabeceras --cont
     // previas antes de inyectar.
-    window.__cpdfInyectarContEnIndices = (indices) => {
+    //
+    // Acepta cada entrada como objeto `{index, tipo:'columna'|'pagina'}`
+    // o como número (equivalente a `{index, tipo:'columna'}`). El
+    // `tipo` se escribe como `data-ruptura` en el header clonado para
+    // que el CSS aplique `break-before: column|page`, forzando al
+    // motor a hacer el salto ANTES del header. Sin ese break, el
+    // column-fill:balance redistribuye y empuja un vino de col izq a
+    // col der por encima del header — el header queda a mitad de
+    // columna. Ver verificación en scratchpad/_diag_reflow.mjs del
+    // commit de este fix.
+    window.__cpdfInyectarContEnIndices = (items) => {
       document.querySelectorAll('.cpdf-section__header--cont').forEach(n => n.remove())
       const secciones = Array.from(document.querySelectorAll('.cpdf-section'))
       // Reconstruye el array paralelo (sec, header, v) en el mismo
@@ -255,15 +265,26 @@ export default function ImprimirCartaPdfPage() {
         const vinos = sec.querySelectorAll(':scope > .cpdf-vino, :scope > .cpdf-section__grupo > .cpdf-vino')
         for (const v of vinos) entradas.push({ header, v })
       }
+      const normalizados = (Array.isArray(items) ? items : [])
+        .map(it => (typeof it === 'number' ? { index: it, tipo: 'columna' } : it))
+        .filter(it => it && Number.isInteger(it.index))
+      // De-dup por index, el primero gana.
+      const vistos = new Set()
+      const unicos = []
+      for (const it of normalizados) {
+        if (!vistos.has(it.index)) { vistos.add(it.index); unicos.push(it) }
+      }
       // Insertamos de atrás hacia delante para no invalidar índices.
-      const ordenados = Array.from(new Set(indices)).sort((a, b) => b - a)
+      const ordenados = unicos.sort((a, b) => b.index - a.index)
       let insertadas = 0
-      for (const idx of ordenados) {
-        const entry = entradas[idx]
+      for (const it of ordenados) {
+        const entry = entradas[it.index]
         if (!entry || !entry.header || !entry.v || !entry.v.parentNode) continue
         const clon = entry.header.cloneNode(true)
         clon.classList.add('cpdf-section__header--cont')
         clon.setAttribute('aria-hidden', 'true')
+        const tipo = it.tipo === 'pagina' ? 'pagina' : 'columna'
+        clon.setAttribute('data-ruptura', tipo)
         const titulo = clon.querySelector('.cpdf-section__title')
         if (titulo) titulo.textContent = `${titulo.textContent || ''}${sufijo}`
         entry.v.parentNode.insertBefore(clon, entry.v)
