@@ -103,9 +103,25 @@ export function temaDigitalDesdePdf(temaPdf) {
   // Títulos de sección y precios usan el acento: AA contra fondo y ficha.
   const acentoSobreFondo = asegurarContraste(temaPdf?.acentoTexto || acento, fondo)
   const acentoSobreFicha = asegurarContraste(temaPdf?.acentoTexto || acento, ficha)
+  // Banda oscura de la cabecera (donde van logo y nombre): derivada del
+  // fondo y siempre oscura, para que el texto claro llegue a AA aunque la
+  // foto del banner tenga zonas claras (la foto se funde en esta banda).
+  const heroBanda = mezclarHex(fondo, '#000000', fondoClaro ? 0.82 : 0.5)
+  const heroTexto = asegurarContraste('#fffaf3', heroBanda)
+  const heroTextoSuave = asegurarContraste(mezclarHex(heroTexto, heroBanda, 0.22), heroBanda)
+  // Superficie "acentuada" (chip "Vinos por copa"): ficha teñida de acento.
+  const superficieAcento = mezclarHex(ficha, acento, 0.16)
+  const textoSobreAcento = asegurarContraste(fondoClaro ? '#ffffff' : fondo, acento)
   return {
     plantillaId: temaPdf?.plantillaId || null,
     separador: temaPdf?.separadorSeccion || 'linea-fina',
+    heroBanda,
+    heroTexto,
+    heroTextoSuave,
+    superficieAcento,
+    textoSobreSuperficieAcento: asegurarContraste(texto, superficieAcento),
+    textoSecundarioSobreSuperficieAcento: asegurarContraste(textoSecundario, superficieAcento),
+    textoSobreAcento,
     fondo,
     fondoClaro,
     ficha,
@@ -119,8 +135,11 @@ export function temaDigitalDesdePdf(temaPdf) {
     acentoSobreFicha,
     fuenteTitulo: temaPdf?.fuenteTitulo || 'eb-garamond',
     fuenteCuerpo: temaPdf?.fuenteCuerpo || 'jetbrains-mono',
+    cuerpoMono: FUENTES_MONO.has(temaPdf?.fuenteCuerpo || 'jetbrains-mono'),
   }
 }
+
+const FUENTES_MONO = new Set(['jetbrains-mono', 'ibm-plex-mono', 'space-mono', 'courier-prime'])
 
 // ── Configuración ────────────────────────────────────────────────────────
 

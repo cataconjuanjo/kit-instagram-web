@@ -1287,6 +1287,9 @@ export default function CartaPublica() {
   const vinosLocal = vinos.filter(v => ambitoComercial(v) === 'local').length
   const vinosCelebracion = vinos.filter(v => Number(v.precio_botella) >= 50).length
   const vinosPorCopaTotal = vinos.filter(v => Number(v.precio_copa) > 0).length
+  // Atajos sin vinos no se muestran (antes salían deshabilitados). Si quedan
+  // 1-2 atajos de la fila inferior, la rejilla se ajusta para no dejar hueco.
+  const atajosVisibles = [vinosMenos30, vinosLocal, vinosCelebracion].filter(n => n > 0).length
 
   function prioridadRegion(region, ordenPersonalizado = null) {
     const r = normalizarTexto(region)
@@ -2018,7 +2021,8 @@ export default function CartaPublica() {
         )}
 
         <>
-          <section className={styles.shortcutPanel}>
+          <section className={styles.shortcutPanel} style={atajosVisibles > 0 && atajosVisibles < 3 ? { gridTemplateColumns: `repeat(${atajosVisibles}, minmax(0, 1fr))` } : undefined}>
+            {vinosMenos30 > 0 && (
             <button
               type="button"
               className={`${styles.shortcut} ${precioMax === 30 ? styles.shortcutActive : ''}`}
@@ -2032,6 +2036,8 @@ export default function CartaPublica() {
               </span>
               <small>{precioMax === 30 ? 'Toca para quitar' : `${vinosMenos30} vinos`}</small>
             </button>
+            )}
+            {vinosLocal > 0 && (
             <button
               type="button"
               className={`${styles.shortcut} ${soloLocal ? styles.shortcutActive : ''}`}
@@ -2045,6 +2051,8 @@ export default function CartaPublica() {
               </span>
               <small>{soloLocal ? 'Toca para quitar' : `${vinosLocal} vinos`}</small>
             </button>
+            )}
+            {vinosCelebracion > 0 && (
             <button
               type="button"
               className={`${styles.shortcut} ${precioMin === 50 ? styles.shortcutActive : ''}`}
@@ -2058,6 +2066,8 @@ export default function CartaPublica() {
               </span>
               <small>{precioMin === 50 ? 'Toca para quitar' : `${vinosCelebracion} vinos`}</small>
             </button>
+            )}
+            {vinosPorCopaTotal > 0 && (
             <button
               type="button"
               className={`${styles.shortcut} ${styles.shortcutCopa} ${soloCopa ? styles.shortcutActive : ''}`}
@@ -2071,6 +2081,7 @@ export default function CartaPublica() {
               </span>
               <small>{vinosPorCopaTotal} vinos</small>
             </button>
+            )}
           </section>
         </>
 
