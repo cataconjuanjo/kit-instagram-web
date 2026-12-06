@@ -35,6 +35,9 @@ const COLUMNAS_NUEVAS = new Set([
 // Columnas v2 — pueden no existir en DB si la migración
 // add_carta_pdf_opciones aún no se ha aplicado.
 const COLUMNAS_V2 = new Set(['carta_pdf_opciones'])
+// Casilla "Aplicar este diseño también a la carta digital" (migración
+// sql/0018_carta_digital_diseno_pdf.sql). Puede no existir aún en DB.
+const COLUMNAS_V3 = new Set(['carta_digital_diseno_pdf'])
 
 function sanitizarHex(valor) {
   if (typeof valor !== 'string') return null
@@ -147,6 +150,10 @@ export async function PATCH(req) {
   if ('carta_incluir_bodega_anada' in body) {
     update.carta_incluir_bodega_anada = body.carta_incluir_bodega_anada === true
   }
+  if ('carta_digital_diseno_pdf' in body) {
+    // Solo true si se pide explícitamente (DEFAULT false en la migración).
+    update.carta_digital_diseno_pdf = body.carta_digital_diseno_pdf === true
+  }
   if ('carta_pie_texto' in body) {
     update.carta_pie_texto = sanitizarTexto(body.carta_pie_texto, 400) || null
   }
@@ -228,11 +235,11 @@ export async function PATCH(req) {
   // Si sigue fallando, también sin las columnas v1.
   if (error && error.code === '42703') {
     const columnasAfectadas = Object.keys(update).filter(
-      k => COLUMNAS_NUEVAS.has(k) || COLUMNAS_V2.has(k)
+      k => COLUMNAS_NUEVAS.has(k) || COLUMNAS_V2.has(k) || COLUMNAS_V3.has(k)
     )
     if (columnasAfectadas.length > 0) {
       const degradado = Object.fromEntries(
-        Object.entries(update).filter(([k]) => !COLUMNAS_NUEVAS.has(k) && !COLUMNAS_V2.has(k))
+        Object.entries(update).filter(([k]) => !COLUMNAS_NUEVAS.has(k) && !COLUMNAS_V2.has(k) && !COLUMNAS_V3.has(k))
       )
       if (Object.keys(degradado).length === 0) {
         return Response.json({

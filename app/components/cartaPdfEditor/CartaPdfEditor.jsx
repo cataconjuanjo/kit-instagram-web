@@ -120,6 +120,12 @@ export function CartaPdfEditor({ slug, volverA = null }) {
   const [versionesTablaPendiente, setVersionesTablaPendiente] = useState(false)
   const [cargandoVersiones, setCargandoVersiones] = useState(false)
 
+  // Carta digital con el diseño del PDF. Solo se usa si el servidor
+  // expone features.carta_digital_diseno_pdf (flag de entorno ON para
+  // este slug); si no, ni se muestra ni se envía al guardar.
+  const [disenoDigital, setDisenoDigital] = useState(false)
+  const [disenoDigitalGuardado, setDisenoDigitalGuardado] = useState(false)
+
   // ── Carga inicial vía API (owner o admin + editor_carta) ──────────────
   useEffect(() => {
     let cancelado = false
@@ -162,6 +168,8 @@ export function CartaPdfEditor({ slug, volverA = null }) {
         }
         setOpciones(op)
         setGuardado({ form: formInicial, opciones: op })
+        setDisenoDigital(rest.carta_digital_diseno_pdf === true)
+        setDisenoDigitalGuardado(rest.carta_digital_diseno_pdf === true)
         // Prellenar el input hex con el acento efectivo: override del
         // usuario > preset > columna del restaurante.
         const acentoEfectivo = op.color_acento
@@ -193,7 +201,8 @@ export function CartaPdfEditor({ slug, volverA = null }) {
   const hayCambios = useMemo(() => {
     return JSON.stringify(form) !== JSON.stringify(guardado.form)
       || JSON.stringify(opciones) !== JSON.stringify(guardado.opciones)
-  }, [form, opciones, guardado])
+      || (features.carta_digital_diseno_pdf === true && disenoDigital !== disenoDigitalGuardado)
+  }, [form, opciones, guardado, features.carta_digital_diseno_pdf, disenoDigital, disenoDigitalGuardado])
 
   // F3: cuenta de textos propios del restaurante que no tienen
   // traducción al inglés. Ignora los textos que vienen del diccionario
@@ -537,12 +546,16 @@ export function CartaPdfEditor({ slug, volverA = null }) {
           carta_incluir_bodega_anada: form.carta_incluir_bodega_anada,
           carta_pie_texto: form.carta_pie_texto,
           carta_pdf_opciones: opciones,
+          ...(features.carta_digital_diseno_pdf === true
+            ? { carta_digital_diseno_pdf: disenoDigital }
+            : {}),
         }),
       })
       const json = await resp.json().catch(() => ({}))
       if (!resp.ok) throw new Error(json?.error || 'No se pudo guardar.')
       setStatus({ kind: 'ok', text: json?.aviso || 'Cambios guardados.' })
       setGuardado({ form, opciones })
+      if (!json?.aviso) setDisenoDigitalGuardado(disenoDigital)
     } catch (err) {
       setStatus({ kind: 'error', text: err?.message || 'Error al guardar.' })
     } finally {
@@ -1289,6 +1302,29 @@ export function CartaPdfEditor({ slug, volverA = null }) {
             </p>
           </div>
         </details>
+
+        {features.carta_digital_diseno_pdf === true && (
+          <details className="cpdf-panel" open={disenoDigital || undefined}>
+            <summary>Carta digital</summary>
+            <label className="cpdf-check" style={{ display: 'flex', gap: 8, alignItems: 'flex-start', marginTop: 6 }}>
+              <input type="checkbox" checked={disenoDigital}
+                onChange={e => setDisenoDigital(e.target.checked)} />
+              <span>Aplicar este diseño también a la carta digital</span>
+            </label>
+            <p className="cpdf-sub" style={{ fontSize: 11, marginTop: 4 }}>
+              La carta del QR usará los colores, fuentes, logos, textos y el
+              orden de secciones que tengas <strong>guardados</strong> aquí. Búsqueda,
+              filtros, comparar y sumiller siguen igual. Si desmarcas la
+              casilla, vuelve al diseño de siempre.
+            </p>
+            {features.carta_digital_diseno_pdf_pendiente && (
+              <p className="cpdf-sub" style={{ fontSize: 11 }}>
+                Pendiente de aplicar la migración
+                <code> sql/0018_carta_digital_diseno_pdf.sql</code>.
+              </p>
+            )}
+          </details>
+        )}
 
         <details className="cpdf-panel">
           <summary>Avanzado</summary>
