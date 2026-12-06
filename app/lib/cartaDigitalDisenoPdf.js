@@ -106,9 +106,7 @@ export function temaDigitalDesdePdf(temaPdf) {
   // Banda oscura de la cabecera (donde van logo y nombre): derivada del
   // fondo y siempre oscura, para que el texto claro llegue a AA aunque la
   // foto del banner tenga zonas claras (la foto se funde en esta banda).
-  const heroBanda = mezclarHex(fondo, '#000000', fondoClaro ? 0.82 : 0.5)
-  const heroTexto = asegurarContraste('#fffaf3', heroBanda)
-  const heroTextoSuave = asegurarContraste(mezclarHex(heroTexto, heroBanda, 0.22), heroBanda)
+  const { banda: heroBanda, texto: heroTexto, textoSuave: heroTextoSuave } = coloresCabeceraBanda(fondo)
   // Superficie "acentuada" (chip "Vinos por copa"): ficha teñida de acento.
   const superficieAcento = mezclarHex(ficha, acento, 0.16)
   const textoSobreAcento = asegurarContraste(fondoClaro ? '#ffffff' : fondo, acento)
@@ -140,6 +138,35 @@ export function temaDigitalDesdePdf(temaPdf) {
 }
 
 const FUENTES_MONO = new Set(['jetbrains-mono', 'ibm-plex-mono', 'space-mono', 'courier-prime'])
+
+// ── Cabecera "banda" (común a la rama ON y a la carta estándar) ─────────
+
+/**
+ * Colores de la cabecera banda a partir de un color de fondo: banda
+ * siempre oscura derivada del fondo, texto claro y texto suave, ambos con
+ * AA (4,5:1) garantizado contra la banda.
+ */
+export function coloresCabeceraBanda(fondoHex) {
+  const fondo = normalizarHex(fondoHex) || '#1a1a2e'
+  const fondoClaro = (luminancia(fondo) ?? 0) > 0.5
+  const banda = mezclarHex(fondo, '#000000', fondoClaro ? 0.82 : 0.5)
+  const texto = asegurarContraste('#fffaf3', banda)
+  const textoSuave = asegurarContraste(mezclarHex(texto, banda, 0.22), banda)
+  return { banda, texto, textoSuave }
+}
+
+/**
+ * Cabecera nueva en la carta ESTÁNDAR (flag CARTA_CABECERA_NUEVA): colores
+ * desde color_fondo (el mismo fondo por defecto que pinta la carta, #fffaf0)
+ * y acento (solo para el foco) desde color_acento / color_primario.
+ */
+export function coloresCabeceraEstandar(restaurante) {
+  const fondo = normalizarHex(String(restaurante?.color_fondo || '').toLowerCase()) || '#fffaf0'
+  const colores = coloresCabeceraBanda(fondo)
+  const acentoBase = normalizarHex(String(restaurante?.color_acento || restaurante?.color_primario || '').toLowerCase()) || '#c9a96e'
+  // El foco (outline) va sobre la banda: contraste ≥ 3:1 (componente UI).
+  return { ...colores, acento: asegurarContraste(acentoBase, colores.banda, 3) }
+}
 
 // ── Configuración ────────────────────────────────────────────────────────
 
