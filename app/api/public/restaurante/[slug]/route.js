@@ -1,6 +1,7 @@
 import { createClient } from '@supabase/supabase-js'
 import { supabaseAdmin } from '../../../../lib/supabaseAdmin'
-import { puedeUsar } from '../../../../lib/plans'
+import { puedeUsar, puedeUsarEditorCarta } from '../../../../lib/plans'
+import { disenoPdfDigitalHabilitado } from '../../../../lib/cartaDigitalDisenoPdfFlag'
 import { validarTokenPruebaCarta } from '../../../../lib/cartaPruebaToken'
 import { puedePublicarCarta, resumirContenidoCarta } from '../../../../lib/publicationReadiness'
 import { experienciaPublicaDesdePlan } from '../../../../lib/experienceTemplates'
@@ -166,6 +167,20 @@ async function cargarExperienciaPublica(restauranteId) {
   return experienciaPublicaDesdePlan(data)
 }
 
+async function leerCasillaDisenoPdfDigital(restauranteId) {
+  try {
+    const { data, error } = await supabaseAdmin
+      .from('restaurantes')
+      .select('carta_digital_diseno_pdf')
+      .eq('id', restauranteId)
+      .maybeSingle()
+    if (error) return false
+    return data?.carta_digital_diseno_pdf === true
+  } catch {
+    return false
+  }
+}
+
 export async function GET(req, { params }) {
   try {
     const slug = String((await params).slug || '').trim()
@@ -241,6 +256,16 @@ export async function GET(req, { params }) {
 
     if (incluirCarta || incluirHub) {
       respuesta.restaurante.experiencia_publica = await cargarExperienciaPublica(restaurante.id)
+    }
+
+    // Carta digital con el diseño del PDF. Con el flag de entorno en OFF
+    // (default en Producción) este bloque no se ejecuta: ni consulta extra
+    // ni campo nuevo en la respuesta. Con el flag ON, consulta aparte y
+    // tolerante (si la columna no existe o falla → carta de hoy).
+    if (incluirCarta && disenoPdfDigitalHabilitado(slug) && puedeUsarEditorCarta(restaurante)) {
+      if (await leerCasillaDisenoPdfDigital(restaurante.id)) {
+        respuesta.restaurante.diseno_pdf_digital = true
+      }
     }
 
     // ── Vista previa del borrador del simulador ───────────────────────────────

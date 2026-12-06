@@ -3,6 +3,7 @@ import { supabaseAdmin } from '../../../../lib/supabaseAdmin'
 import { getAdminEmail } from '../../../_lib/isConsultor'
 import { puedeUsarEditorCarta } from '../../../../lib/plans'
 import { noStoreHeaders } from '../../../../lib/publicCacheHeaders'
+import { disenoPdfDigitalHabilitado } from '../../../../lib/cartaDigitalDisenoPdfFlag'
 
 // GET /api/carta-pdf/[slug]/datos
 //
@@ -120,6 +121,25 @@ export async function GET(req, { params }) {
     // producción; se activa por despliegue (preview de la rama).
     const features = {
       carta_pdf_servidor: process.env.CARTA_PDF_SERVIDOR === '1' || process.env.CARTA_PDF_SERVIDOR === 'true',
+    }
+    // Carta digital con diseño PDF: solo si el flag de entorno lo habilita
+    // para este slug. La casilla se lee en consulta aparte y tolerante
+    // (si la migración 0018 no está aplicada → false, sin error).
+    if (disenoPdfDigitalHabilitado(restaurante.slug)) {
+      features.carta_digital_diseno_pdf = true
+      let casilla = false
+      try {
+        const { data: fila, error: errCasilla } = await supabaseAdmin
+          .from('restaurantes')
+          .select('carta_digital_diseno_pdf')
+          .eq('id', restaurante.id)
+          .maybeSingle()
+        if (errCasilla) features.carta_digital_diseno_pdf_pendiente = true
+        else casilla = fila?.carta_digital_diseno_pdf === true
+      } catch {
+        features.carta_digital_diseno_pdf_pendiente = true
+      }
+      restaurante.carta_digital_diseno_pdf = casilla
     }
     return Response.json({ restaurante, vinos, features }, { headers: noStoreHeaders() })
   } catch (err) {
