@@ -59,6 +59,11 @@ test('todas las plantillas + combinaciones extremas producen texto AA en fichas 
       assert.ok(contrasteEntre(t.acentoSobreFicha, t.ficha) >= 4.5, `acento/ficha ${fondo} ${op.plantilla}`)
       assert.ok(contrasteEntre(t.textoSobreFondo, t.fondo) >= 4.5, `texto/fondo ${fondo} ${op.plantilla}`)
       assert.ok(contrasteEntre(t.acentoSobreFondo, t.fondo) >= 4.5, `acento/fondo ${fondo} ${op.plantilla}`)
+      assert.ok(contrasteEntre(t.heroTexto, t.heroBanda) >= 4.5, `hero ${fondo} ${op.plantilla}`)
+      assert.ok(contrasteEntre(t.heroTextoSuave, t.heroBanda) >= 4.5, `hero suave ${fondo} ${op.plantilla}`)
+      assert.ok(contrasteEntre(t.textoSobreAcento, t.acento) >= 4.5, `texto/acento ${fondo} ${op.plantilla}`)
+      assert.ok(contrasteEntre(t.textoSobreSuperficieAcento, t.superficieAcento) >= 4.5, `sup acento ${fondo} ${op.plantilla}`)
+      assert.ok(contrasteEntre(t.textoSecundarioSobreSuperficieAcento, t.superficieAcento) >= 4.5, `sup acento 2 ${fondo} ${op.plantilla}`)
     }
   }
 })
