@@ -28,6 +28,19 @@ import PublicStateScreen from '../../components/PublicStateScreen'
 import WineProfileRadarChart from '../../components/WineProfileRadarChart'
 import DuelCartaView from './DuelCartaView'
 import styles from './carta.module.css'
+import dynamic from 'next/dynamic'
+
+// Rama opcional "diseño PDF" (ver CartaDisenoPdf.js). Solo se descarga y
+// monta si la API devuelve restaurante.diseno_pdf_digital === true (flag de
+// entorno + casilla del restaurante). Si el chunk no carga, se vuelve a la
+// carta de siempre.
+function FalloCargaDisenoPdf({ onFallo }) {
+  useEffect(() => { onFallo?.() }, [onFallo])
+  return null
+}
+const CabeceraDisenoPdf = dynamic(() => import('./CartaDisenoPdf').then(m => m.CabeceraDisenoPdf).catch(() => FalloCargaDisenoPdf), { ssr: false, loading: () => null })
+const ListadoDisenoPdf = dynamic(() => import('./CartaDisenoPdf').then(m => m.ListadoDisenoPdf).catch(() => FalloCargaDisenoPdf), { ssr: false, loading: () => null })
+const PieDisenoPdf = dynamic(() => import('./CartaDisenoPdf').then(m => m.PieDisenoPdf).catch(() => FalloCargaDisenoPdf), { ssr: false, loading: () => null })
 
 const FONT_MAP = {
   serif:     { family: 'Georgia, serif',                       googleFont: null },
@@ -738,6 +751,8 @@ export default function CartaPublica() {
   const [busquedaPlatos, setBusquedaPlatos] = useState('')
   const [categoriaPlatoAbierta, setCategoriaPlatoAbierta] = useState('')
   const [idioma, setIdioma] = useState('es')
+  const [disenoPdfFallo, setDisenoPdfFallo] = useState(false)
+  const marcarFalloDisenoPdf = useCallback(() => setDisenoPdfFallo(true), [])
   const [vinosComparador, setVinosComparador] = useState([])
   const [mostrarComparador, setMostrarComparador] = useState(false)
   const [perfiles, setPerfiles] = useState({})
@@ -1212,6 +1227,7 @@ export default function CartaPublica() {
   const etiquetasPublicasActivas = restaurante?.etiquetas_publicas_activas === true
   const fontTitulo = (FONT_MAP[restaurante?.tipografia] || FONT_MAP.serif).family
   const claseTipografia = restaurante?.tipografia === 'garamond' ? styles.fontGaramond : ''
+  const disenoPdfActivo = restaurante?.diseno_pdf_digital === true && !disenoPdfFallo
 
   function heroStyle() {
     const bannerUrl = restaurante?.banner_url || DEFAULT_RESTAURANT_BANNER
@@ -1865,6 +1881,19 @@ export default function CartaPublica() {
           </span>
         </button>
       )}
+      {disenoPdfActivo ? (
+        <CabeceraDisenoPdf
+          restaurante={restaurante}
+          idioma={idioma}
+          textos={i}
+          heroStyle={heroStyle()}
+          totalVinos={vinos.length}
+          meta={!esRestauranteDemo(restaurante) && restaurante.ciudad ? ` · ${restaurante.ciudad}` : ''}
+          experiencia={<ExperienceSignal experiencia={restaurante.experiencia_publica} />}
+          onCambiarIdioma={() => setIdioma(idioma === 'es' ? 'en' : 'es')}
+          onFallo={marcarFalloDisenoPdf}
+        />
+      ) : (
       <header className={styles.hero} style={heroStyle()}>
         <div className={styles.heroTop}>
           <div>
@@ -1890,6 +1919,7 @@ export default function CartaPublica() {
         </div>
 
       </header>
+      )}
 
       <main className={styles.content}>
         <section className={styles.searchPanel}>
@@ -2100,12 +2130,30 @@ export default function CartaPublica() {
           <div className={styles.empty}>{i.sinResultados}</div>
         )}
 
-        {modoCarta === 'referencias' && tiposCartaOrdenados.map(tipo => renderBloqueTipo(tipo, vinosFiltrados))}
+        {modoCarta === 'referencias' && !disenoPdfActivo && tiposCartaOrdenados.map(tipo => renderBloqueTipo(tipo, vinosFiltrados))}
+        {modoCarta === 'referencias' && disenoPdfActivo && (
+          <ListadoDisenoPdf
+            restaurante={restaurante}
+            vinos={vinosFiltrados}
+            idioma={idioma}
+            textos={i}
+            soloCopa={soloCopa}
+            onAbrir={vino => abrirFichaVino(vino)}
+            onComparar={toggleComparador}
+            enComparador={vino => Boolean(vinosComparador.find(vc => vc.id === vino.id))}
+            comparadorLleno={vinosComparador.length >= 4}
+            etiquetasVino={etiquetasVino}
+            notaSeleccion={vino => notaCorta(limpiarNotaSeleccion(seleccionDeVino(vino)?.nota_personal))}
+            onFallo={marcarFalloDisenoPdf}
+          />
+        )}
 
       </main>
 
       <footer className={styles.brandCredit}>
-        <p className={styles.priceLegal}>{restaurante?.carta_pie_texto || 'Los precios de esta carta están indicados en Euros € e incluyen el 10% de IVA.'}</p>
+        <p className={styles.priceLegal}>{disenoPdfActivo
+          ? <PieDisenoPdf restaurante={restaurante} idioma={idioma} onFallo={marcarFalloDisenoPdf} />
+          : (restaurante?.carta_pie_texto || 'Los precios de esta carta están indicados en Euros € e incluyen el 10% de IVA.')}</p>
         <a href="/cartavinos" target="_blank" rel="noreferrer">Carta Viva <span style={{fontStyle:'italic',letterSpacing:'0.08em'}}>×</span> @cataconjuanjo</a>
       </footer>
 
@@ -3077,7 +3125,9 @@ export default function CartaPublica() {
       )}
 
       <footer className={styles.brandCredit}>
-        <p className={styles.priceLegal}>{restaurante?.carta_pie_texto || 'Los precios de esta carta están indicados en Euros € e incluyen el 10% de IVA.'}</p>
+        <p className={styles.priceLegal}>{disenoPdfActivo
+          ? <PieDisenoPdf restaurante={restaurante} idioma={idioma} onFallo={marcarFalloDisenoPdf} />
+          : (restaurante?.carta_pie_texto || 'Los precios de esta carta están indicados en Euros € e incluyen el 10% de IVA.')}</p>
         <a href="/cartavinos" target="_blank" rel="noreferrer">Carta Viva <span style={{fontStyle:'italic',letterSpacing:'0.08em'}}>×</span> @cataconjuanjo</a>
       </footer>
 
