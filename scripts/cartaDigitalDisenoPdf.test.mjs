@@ -131,3 +131,38 @@ test('bodega y añada en 2ª línea / logos', () => {
   assert.equal(d2.logosPie.length, 1)
   assert.ok(temaDigitalDesdePdf({}).fondo)
 })
+
+// ── Cabecera nueva en la carta estándar (CARTA_CABECERA_NUEVA) ──────────
+import { cabeceraNuevaHabilitada, flagPorSlug } from '../app/lib/cartaDigitalDisenoPdfFlag.js'
+import { coloresCabeceraBanda, coloresCabeceraEstandar } from '../app/lib/cartaDigitalDisenoPdf.js'
+
+test('flag cabecera nueva: mismo formato que el del diseño PDF', () => {
+  assert.equal(cabeceraNuevaHabilitada('carmen', undefined), false)
+  assert.equal(cabeceraNuevaHabilitada('carmen', ''), false)
+  assert.equal(cabeceraNuevaHabilitada('carmen', '0'), false)
+  assert.equal(cabeceraNuevaHabilitada('carmen', '1'), true)
+  assert.equal(cabeceraNuevaHabilitada('carmen', 'carmen,araboka'), true)
+  assert.equal(cabeceraNuevaHabilitada('casa-marisma', 'carmen,araboka'), false)
+  assert.equal(flagPorSlug('X', ' x , y '), true)
+})
+
+test('cabecera estándar: banda, textos y foco con contraste garantizado', () => {
+  const fondos = [null, '', 'basura', '#fffaf3', '#f7f3ee', '#1a1a2e', '#ffffff', '#000000', '#808080', '#f4e04d']
+  const acentos = [null, '#1F7A5C', '#a0522d', '#c9a96e', '#ffffff', '#000000', '#101010']
+  for (const color_fondo of fondos) for (const color_acento of acentos) {
+    const c = coloresCabeceraEstandar({ color_fondo, color_acento })
+    assert.ok(contrasteEntre(c.texto, c.banda) >= 4.5, `texto ${color_fondo}`)
+    assert.ok(contrasteEntre(c.textoSuave, c.banda) >= 4.5, `suave ${color_fondo}`)
+    assert.ok(contrasteEntre(c.acento, c.banda) >= 3, `foco ${color_fondo} ${color_acento}`)
+  }
+})
+
+test('la banda de la rama ON da los mismos valores que antes de extraerla', () => {
+  // Valores fijados con la fórmula de #76 (mezcla con negro 0,5 / 0,82).
+  const d = resolverDisenoPdfDigital(restBase) // fondo #1a1a2e
+  const c = coloresCabeceraBanda('#1a1a2e')
+  assert.equal(d.tema.heroBanda, c.banda)
+  assert.equal(c.banda, '#0d0d17')
+  const p = resolverDisenoPdfDigital({ ...restBase, carta_pdf_opciones: { plantilla: 'papel' } })
+  assert.equal(p.tema.heroBanda, coloresCabeceraBanda('#faf6ee').banda)
+})

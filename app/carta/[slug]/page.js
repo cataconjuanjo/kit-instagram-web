@@ -40,6 +40,9 @@ function FalloCargaDisenoPdf({ onFallo }) {
 }
 const CabeceraDisenoPdf = dynamic(() => import('./CartaDisenoPdf').then(m => m.CabeceraDisenoPdf).catch(() => FalloCargaDisenoPdf), { ssr: false, loading: () => null })
 const ListadoDisenoPdf = dynamic(() => import('./CartaDisenoPdf').then(m => m.ListadoDisenoPdf).catch(() => FalloCargaDisenoPdf), { ssr: false, loading: () => null })
+// Cabecera "banda" en la carta estándar (flag CARTA_CABECERA_NUEVA): solo se
+// descarga si la API marca restaurante.cabecera_nueva === true.
+const CabeceraBandaEstandar = dynamic(() => import('./CabeceraBanda').then(m => m.CabeceraBandaEstandar).catch(() => FalloCargaDisenoPdf), { ssr: false, loading: () => null })
 const PieDisenoPdf = dynamic(() => import('./CartaDisenoPdf').then(m => m.PieDisenoPdf).catch(() => FalloCargaDisenoPdf), { ssr: false, loading: () => null })
 
 const FONT_MAP = {
@@ -753,6 +756,8 @@ export default function CartaPublica() {
   const [idioma, setIdioma] = useState('es')
   const [disenoPdfFallo, setDisenoPdfFallo] = useState(false)
   const marcarFalloDisenoPdf = useCallback(() => setDisenoPdfFallo(true), [])
+  const [cabeceraNuevaFallo, setCabeceraNuevaFallo] = useState(false)
+  const marcarFalloCabeceraNueva = useCallback(() => setCabeceraNuevaFallo(true), [])
   const [vinosComparador, setVinosComparador] = useState([])
   const [mostrarComparador, setMostrarComparador] = useState(false)
   const [perfiles, setPerfiles] = useState({})
@@ -1228,6 +1233,7 @@ export default function CartaPublica() {
   const fontTitulo = (FONT_MAP[restaurante?.tipografia] || FONT_MAP.serif).family
   const claseTipografia = restaurante?.tipografia === 'garamond' ? styles.fontGaramond : ''
   const disenoPdfActivo = restaurante?.diseno_pdf_digital === true && !disenoPdfFallo
+  const cabeceraNuevaActiva = restaurante?.cabecera_nueva === true && !cabeceraNuevaFallo
 
   function heroStyle() {
     const bannerUrl = restaurante?.banner_url || DEFAULT_RESTAURANT_BANNER
@@ -1895,6 +1901,18 @@ export default function CartaPublica() {
           experiencia={<ExperienceSignal experiencia={restaurante.experiencia_publica} />}
           onCambiarIdioma={() => setIdioma(idioma === 'es' ? 'en' : 'es')}
           onFallo={marcarFalloDisenoPdf}
+        />
+      ) : cabeceraNuevaActiva ? (
+        <CabeceraBandaEstandar
+          restaurante={restaurante}
+          idioma={idioma}
+          textos={i}
+          heroStyle={heroStyle()}
+          totalVinos={vinos.length}
+          meta={!esRestauranteDemo(restaurante) && restaurante.ciudad ? ` · ${restaurante.ciudad}` : ''}
+          experiencia={<ExperienceSignal experiencia={restaurante.experiencia_publica} />}
+          onCambiarIdioma={() => setIdioma(idioma === 'es' ? 'en' : 'es')}
+          onFallo={marcarFalloCabeceraNueva}
         />
       ) : (
       <header className={styles.hero} style={heroStyle()}>

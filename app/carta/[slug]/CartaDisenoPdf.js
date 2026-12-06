@@ -28,6 +28,7 @@ import {
 import CopaIcon from '../../components/icons/CopaIcon'
 import BotellaIcon from '../../components/icons/BotellaIcon'
 import s from './cartaDisenoPdf.module.css'
+import { CabeceraBanda } from './CabeceraBanda'
 
 const STACK_GENERICO = {
   titulo: 'Georgia, "Times New Roman", serif',
@@ -275,46 +276,21 @@ function CabeceraInterna({
   if (!diseno) return null
   const logos = diseno.logosCabecera
   const descripcion = textoDescripcion(diseno, idioma)
-  // heroStyle trae --hero-image/--hero-position/--hero-scale de la carta
-  // estándar; el color de fondo lo pone la banda del tema.
-  const estiloFoto = {
-    '--hero-image': heroStyle?.['--hero-image'],
-    '--hero-position': heroStyle?.['--hero-position'],
-    '--hero-scale': heroStyle?.['--hero-scale'],
-  }
 
   return (
     <>
-      <header className={s.hero}>
-        <div className={s.heroFoto} style={estiloFoto} aria-hidden="true" />
-        <div className={s.heroBarra}>
-          <p className={s.heroKicker}>{textos.carta}</p>
-          <button type="button" className={s.heroIdioma} aria-label="Cambiar idioma" onClick={onCambiarIdioma}>
-            {idioma === 'es' ? 'EN' : 'ES'}
-          </button>
-        </div>
-        <div className={s.heroContenido}>
-          {logos.length > 0 && (
-            <div className={s.heroLogos}>
-              {logos.map((l, idx) => (
-                <span key={`${l.url}-${idx}`} className={s.heroLogo}>
-                  {/* eslint-disable-next-line @next/next/no-img-element -- Logo externo del restaurante. */}
-                  <img src={l.url} alt="" aria-hidden loading="lazy" />
-                </span>
-              ))}
-            </div>
-          )}
-          <h1 className={s.heroNombre}>{restaurante.nombre}</h1>
-          <p className={s.heroMeta}>
-            {totalVinos} {textos.referencias}{meta}
-            <span aria-hidden="true"> · </span>
-            <a href="/cartavinos" target="_blank" rel="noreferrer">
-              Carta Viva <span style={{ fontStyle: 'italic' }}>×</span> @cataconjuanjo
-            </a>
-          </p>
-          {experiencia}
-        </div>
-      </header>
+      <CabeceraBanda
+        nombre={restaurante.nombre}
+        logos={logos}
+        kicker={textos.carta}
+        idioma={idioma}
+        onCambiarIdioma={onCambiarIdioma}
+        totalVinos={totalVinos}
+        referencias={textos.referencias}
+        meta={meta}
+        experiencia={experiencia}
+        heroStyle={heroStyle}
+      />
       {descripcion && <Presentacion texto={descripcion} idioma={idioma} />}
     </>
   )

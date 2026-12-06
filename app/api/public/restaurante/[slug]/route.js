@@ -1,7 +1,7 @@
 import { createClient } from '@supabase/supabase-js'
 import { supabaseAdmin } from '../../../../lib/supabaseAdmin'
 import { puedeUsar, puedeUsarEditorCarta } from '../../../../lib/plans'
-import { disenoPdfDigitalHabilitado } from '../../../../lib/cartaDigitalDisenoPdfFlag'
+import { disenoPdfDigitalHabilitado, cabeceraNuevaHabilitada } from '../../../../lib/cartaDigitalDisenoPdfFlag'
 import { validarTokenPruebaCarta } from '../../../../lib/cartaPruebaToken'
 import { puedePublicarCarta, resumirContenidoCarta } from '../../../../lib/publicationReadiness'
 import { experienciaPublicaDesdePlan } from '../../../../lib/experienceTemplates'
@@ -266,6 +266,11 @@ export async function GET(req, { params }) {
       if (await leerCasillaDisenoPdfDigital(restaurante.id)) {
         respuesta.restaurante.diseno_pdf_digital = true
       }
+    }
+    // Cabecera nueva en la carta estándar. Solo flag de entorno (sin
+    // consulta). Con el flag OFF no se añade ningún campo.
+    if (incluirCarta && cabeceraNuevaHabilitada(slug)) {
+      respuesta.restaurante.cabecera_nueva = true
     }
 
     // ── Vista previa del borrador del simulador ───────────────────────────────
