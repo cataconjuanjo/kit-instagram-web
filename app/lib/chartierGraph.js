@@ -231,8 +231,27 @@ function scoreBase(rol, matchType, termino = {}) {
   return score
 }
 
+// Etiquetas del grafo que en Chartier designan un vino TINTO de esa uva.
+// No deben casar con un blanco elaborado con ella (p. ej. «Blanco de Malbec»).
+const UVAS_TINTAS = new Set([
+  'malbec', 'tempranillo', 'cabernet sauvignon', 'cabernet franc', 'merlot', 'carmenere',
+  'syrah', 'shiraz', 'pinot noir', 'sangiovese', 'nebbiolo', 'monastrell', 'mourvedre',
+  'mencia', 'tinta de toro', 'zinfandel', 'primitivo', 'petit verdot', 'graciano', 'bobal',
+  'barbera', 'gamay', 'pinotage', 'touriga nacional', 'tannat', 'cinsault',
+])
+
+// «malbec», «malbec argentina» (norm() convierte los paréntesis en espacios)…
+// pero no «tempranillo blanco» ni similares, que son uvas blancas.
+function esEtiquetaUvaTinta(label) {
+  if (/\b(blanco|blanca|blanc|gris)\b/.test(label)) return false
+  for (const uva of UVAS_TINTAS) {
+    if (label === uva || label.startsWith(`${uva} `)) return true
+  }
+  return false
+}
+
 // ── Matching label del grafo → vino real ──────────────────────────────────
-function matchScoreVinoLabel(labelGrafo, vino) {
+export function matchScoreVinoLabel(labelGrafo, vino) {
   const base = norm(labelGrafo || '')
   const label = base.replace(/\s*\(.*?\)\s*/g, '').trim() || base
 
@@ -242,6 +261,8 @@ function matchScoreVinoLabel(labelGrafo, vino) {
   const region = norm(vino.region || '')
   const notas = norm(vino.notas_cata || '')
   const todo = `${nombre} ${uva} ${tipo} ${region} ${notas}`
+
+  if (tipo === 'blanco' && esEtiquetaUvaTinta(label)) return 0
 
   if (uva && (uva === label || uva.includes(label) || label.includes(uva))) return 1.0
 
