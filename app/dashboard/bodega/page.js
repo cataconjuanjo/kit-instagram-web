@@ -19,6 +19,7 @@ import { calcularPreciosSugeridos, margenCopaPct, normalizarAjustesPrecios } fro
 import { esPerfilBodega, esPerfilSomm, puedeUsar } from '../../lib/plans'
 import { normWine, normWineRegion, normWineTipo } from '../../lib/textNormalize'
 import { priorizarVentas } from '../../lib/salesPriority'
+import { planReposicion } from '../../lib/planReposicion'
 import { FeatureGate, LoadingState, ModuleShell, StatCard } from '../moduleComponents'
 import CollapsibleSection from '../../components/CollapsibleSection'
 import WineMappingPanel from '../../components/WineMappingPanel'
@@ -93,32 +94,6 @@ function bottleTone(vino) {
   return 'Red'
 }
 
-const DIAS_PERIODO_ROTACION = 30
-const DIAS_ENTREGA_PEDIDO = 7
-const STOCK_SEGURIDAD_DEFECTO = 2
-
-function planReposicion(vino, ventasMarcadas = 0) {
-  const stock = decimal(vino.stock)
-  const minimo = decimal(vino.stock_minimo)
-  const ventasDia = ventasMarcadas / DIAS_PERIODO_ROTACION
-  const consumoEntrega = ventasDia > 0 ? Math.ceil(ventasDia * DIAS_ENTREGA_PEDIDO) : 0
-  const stockSeguridad = minimo > 0 ? minimo : STOCK_SEGURIDAD_DEFECTO
-  const puntoPedido = Math.max(minimo, consumoEntrega + stockSeguridad)
-  const objetivoBase = Math.max(stockSeguridad * 2, stockSeguridad + 3)
-  const objetivo = Math.max(objetivoBase, puntoPedido + consumoEntrega)
-  const diasCobertura = ventasDia > 0 ? Math.round(stock / ventasDia) : null
-  const pedir = stock <= puntoPedido ? Math.max(1, Math.ceil(objetivo - stock)) : 0
-  return {
-    ventasMarcadas,
-    ventasDia,
-    consumoEntrega,
-    stockSeguridad,
-    puntoPedido: Math.ceil(puntoPedido),
-    objetivo: Math.ceil(objetivo),
-    diasCobertura,
-    pedir,
-  }
-}
 
 export default function ControlBodega() {
   const [restaurante, setRestaurante] = useState(null)

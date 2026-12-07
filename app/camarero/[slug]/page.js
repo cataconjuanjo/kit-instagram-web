@@ -11,10 +11,19 @@ import {
   criteriosEstructurales,
   esCarneRojaPotenteConsulta,
   lecturaMesa as lecturaMesaMotor,
+  motivoGenerosoSeco,
   prioridadEstiloCarneRoja,
   prioridadEstiloJamon,
 } from '../../lib/maridajeEngine'
 import { consultarMaridajeGrafo } from '../../lib/maridajeGraphClient'
+import {
+  TIMEOUT_GRAFO_VENTA_MS,
+  conceptoGrafoVisible,
+  consultaMotorPlatos,
+  desempatarVinos,
+  grafoVentaPendiente,
+  grafoVentaSinDatos,
+} from '../../lib/camareroGrafoEstado'
 import { isLocalWine } from '../../lib/wineRegion'
 import { bonusChartierFamilias } from '../../data/chartierFamilias'
 import { isLargeFormatWine } from '../../lib/wineFormat'
@@ -1142,7 +1151,7 @@ export default function Camarero() {
     if (metodo.frito && ['generoso', 'espumoso', 'blanco'].includes(vino.tipo)) score += 8
     if (metodo.frito && esGenerosoSeco(vino, textoVino)) {
       score += 12
-      motivo = 'su perfil salino y seco limpia la fritura y aguanta la grasa sin cansar'
+      motivo = motivoGenerosoSeco(consultaNormalizada)
     }
     if (metodo.frito && esEspumosoSeco(vino, textoVino)) {
       score += 12
@@ -1213,6 +1222,8 @@ export default function Camarero() {
   function calcularRecomendacionesVenta() {
     if (modoRecomendacionVenta === 'vino') return []
     if (!hayConsultaVenta()) return []
+    // No pintar un orden provisional: esperar al grafo (o a su fallo/timeout).
+    if (grafoVentaPendiente({ consulta: consultaGrafoVenta, numVinos: vinosGrafoPayload.length, grafoVenta })) return []
     const requiereCopa = objetivoVenta === 'copas' || objetivoVenta === 'sucesion_copas'
     const vinosParaMotor = vinos.filter(vino => {
       if (vino?.activo === false || vino?.stock === 0 || precioBotella(vino) <= 0) return false
@@ -1279,18 +1290,23 @@ export default function Camarero() {
       const base = Math.log2(Math.max(2, Number(item.scoreGrafo) || 2)) * (directo ? 5.2 : 3.7)
       const bonus = Math.min(directo ? 44 : 28, Math.max(directo ? 16 : 8, base))
       const penalizacionRiesgo = (item.riesgos?.length || 0) * 8
-      const motivoGrafo = ev?.concepto && ev?.wineLabel
-        ? directo
-          ? `Conexión aromática: ${ev.concepto} con ${ev.wineLabel}`
-          : `afinidad aromática por ${ev.familia || ev.concepto}`
-        : 'evidencia de afinidad aromática'
+      // Solo texto: un concepto compuesto que no está en el plato no se muestra;
+      // queda la explicación del motor (familia aromática del plato). La puntuación no cambia.
+      const conceptoVisible = !ev?.concepto || conceptoGrafoVisible(ev.concepto, consultaGrafoVenta)
+      const motivoGrafo = !conceptoVisible
+        ? ''
+        : ev?.concepto && ev?.wineLabel
+          ? directo
+            ? `Conexión aromática: ${ev.concepto} con ${ev.wineLabel}`
+            : `afinidad aromática por ${ev.familia || ev.concepto}`
+          : 'evidencia de afinidad aromática'
 
       return {
         ...resultado,
         score: resultado.score + bonus - penalizacionRiesgo,
         motivo: item.riesgos?.length && penalizacionRiesgo >= bonus
           ? item.riesgos[0]
-          : `${motivoGrafo}; ${resultado.motivo}`,
+          : motivoGrafo ? `${motivoGrafo}; ${resultado.motivo}` : resultado.motivo,
         fuente: `${directo ? 'Afinidad aromática: evidencia directa' : 'Afinidad aromática por familia'}${goldsteinActivo ? ' + validación estructural' : ''}`,
         chartierGrafo: item,
         goldsteinEstructural: goldsteinActivo ? item.goldstein : null,
@@ -1432,7 +1448,7 @@ export default function Camarero() {
             const diffPrioridad = prioridadEstiloCarneRoja(a.vino, consultas) - prioridadEstiloCarneRoja(b.vino, consultas)
             if (diffPrioridad !== 0) return diffPrioridad
           }
-          return b.score - a.score
+          return desempatarVinos(a, b)
         })
         const elegido = candidatos[0]
         if (!elegido) return null
@@ -1469,10 +1485,10 @@ export default function Camarero() {
           const diffPrioridad = prioridadEstiloCarneRoja(a.vino, consultas) - prioridadEstiloCarneRoja(b.vino, consultas)
           if (diffPrioridad !== 0) return diffPrioridad
         }
-        return b.score - a.score
+        return desempatarVinos(a, b)
       })
 
-    const semilla = `${consultaNormalizada}-${objetivoVenta}-${rotacionVenta}`
+    const semilla =`${consultaNormalizada}-${objetivoVenta}-${rotacionVenta}`
 
     const usados = new Set()
     const bodegasUsadas = new Set()
@@ -1615,6 +1631,9 @@ export default function Camarero() {
   const consultaGrafoVenta = autenticado && vistaServicio === 'venta' && restaurante?.id && (platosMesaVenta.length > 0 || normalizar(consultaVenta).length > 1)
     ? (platosMesaVenta.length ? platosMesaVenta.map(consultaDesdePlato).join(', ') : consultaVenta)
     : ''
+  const consultaMotorGrafoClave = consultaGrafoVenta && platosMesaVenta.length
+    ? JSON.stringify(consultaMotorPlatos(platosMesaVenta, consultaDesdePlato))
+    : ''
   const vinosGrafoPayload = useMemo(() => vinos
     .filter(vino => vino?.activo !== false && vino?.stock !== 0 && vino?.tipo !== 'sidra' && !isLargeFormatWine(vino) && Number(vino?.precio_botella) > 0)
     .map(vino => ({
@@ -1641,25 +1660,30 @@ export default function Camarero() {
 
     const controller = new AbortController()
     let cancelado = false
+    const timeout = setTimeout(() => controller.abort(), TIMEOUT_GRAFO_VENTA_MS)
 
+    const consultaMotor = consultaMotorGrafoClave ? JSON.parse(consultaMotorGrafoClave) : undefined
     consultarMaridajeGrafo(
-      { consulta: consultaGrafoVenta, vinos: vinosGrafoPayload },
+      { consulta: consultaGrafoVenta, consultaMotor, vinos: vinosGrafoPayload },
       { signal: controller.signal }
     )
       .then(data => {
-        if (!cancelado) setGrafoVenta(data ? { ...data, consulta: consultaGrafoVenta } : null)
+        if (!cancelado) setGrafoVenta(data ? { ...data, consulta: consultaGrafoVenta } : grafoVentaSinDatos(consultaGrafoVenta))
       })
       .catch(error => {
         if (cancelado) return
-        setGrafoVenta(null)
+        // Resolver la consulta sin grafo para no dejar al camarero esperando.
+        setGrafoVenta(grafoVentaSinDatos(consultaGrafoVenta, 'error'))
         reportarErrorCliente('camarero_maridaje_grafo', error)
       })
+      .finally(() => clearTimeout(timeout))
 
     return () => {
       cancelado = true
+      clearTimeout(timeout)
       controller.abort()
     }
-  }, [consultaGrafoVenta, vinosGrafoPayload])
+  }, [consultaGrafoVenta, consultaMotorGrafoClave, vinosGrafoPayload])
 
   const tipos = useMemo(() => {
     const disponibles = [...new Set(vinos.map(v => v.tipo).filter(Boolean))]

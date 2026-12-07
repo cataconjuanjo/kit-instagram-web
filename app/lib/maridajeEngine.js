@@ -207,6 +207,34 @@ function compararPorMaridajeYNegocio(a, b, consultas) {
   return diffScore
 }
 
+// Pescados habituales en cartas andaluzas que no cubría la lista anterior.
+// Palabra completa (singular o plural) para no casar «mero» con «primero».
+const PESCADOS_ANDALUCES = ['urta', 'corvina', 'pargo', 'sargo', 'borriquete', 'japuta', 'voraz',
+  'caballa', 'jurel', 'sardina', 'salmonete', 'besugo', 'mero', 'aguja']
+
+function esPescadoAndaluz(consultaNormalizada) {
+  return PESCADOS_ANDALUCES.some(pez => {
+    if (!incluyeTerminoCompleto(consultaNormalizada, pez) && !incluyeTerminoCompleto(consultaNormalizada, `${pez}s`)) return false
+    // «aguja» también es un corte de cerdo (aguja ibérica / de cerdo)
+    if (pez === 'aguja' && /cerdo|iberic|ternera|vacuno/.test(consultaNormalizada)) return false
+    return true
+  })
+}
+
+// La frase de fritura solo si el plato es de verdad una fritura
+// («sofrito» contiene «frito» y no lo es).
+const RE_FRITURA = /\b(frit[oa]s?|fritura|frituras|rebozad[oa]s?|tortillitas?|croquetas?|flamenquin(es)?|tempura|bunuelos?|empanad[oa]s?)\b/
+
+export function esFrituraReal(consultaNormalizada = '') {
+  return RE_FRITURA.test(normalizar(consultaNormalizada))
+}
+
+export function motivoGenerosoSeco(consultaNormalizada = '') {
+  return esFrituraReal(consultaNormalizada)
+    ? 'su perfil salino y seco limpia la fritura y aguanta la grasa sin cansar'
+    : 'su perfil salino y seco acompaña el marisco y el arroz sin tapar el sabor del plato'
+}
+
 function contextoVenta(consultaNormalizada) {
   const platoKb = buscarPlatoKb(consultaNormalizada)
   if (platoKb?.contexto) return platoKb.contexto
@@ -233,6 +261,7 @@ function contextoVenta(consultaNormalizada) {
   if (consultaNormalizada.includes('queso')) return 'queso'
   if (['pescado', 'marisco', 'gamba', 'lubina', 'salmon', 'bacalao', 'chipiron',
        'calamar', 'pulpo', 'mejillones', 'almejas', 'merluza', 'dorada', 'lenguado', 'rape', 'atun', 'rodaballo'].some(t => consultaNormalizada.includes(t))) return 'pescado'
+  if (esPescadoAndaluz(consultaNormalizada)) return 'pescado'
   if (consultaNormalizada.includes('picante') || consultaNormalizada.includes('curry') || consultaNormalizada.includes('pil pil')) return 'picante'
   return 'general'
 }
@@ -621,7 +650,7 @@ function puntuarVino(vino, consulta, precioMedio, rangoTicket) {
   if (metodo.frito && ['generoso', 'espumoso', 'blanco'].includes(vino.tipo)) score += 8
   if (metodo.frito && esGenerosoSeco(vino, textoVino)) {
     score += 12
-    motivo = 'su perfil salino y seco limpia la fritura y aguanta la grasa sin cansar'
+    motivo = motivoGenerosoSeco(consultaNormalizada)
   }
   if (metodo.frito && esEspumosoSeco(vino, textoVino)) {
     score += 12
@@ -752,7 +781,18 @@ export function analizarMaridaje(consulta, vinos = []) {
     }
   }).sort((a, b) => compararPorMaridajeYNegocio(a, b, consultas))
 
-  const compatibles = puntuados.filter(item => item.compatible)
+  let compatibles = puntuados.filter(item => item.compatible)
+  // Postre sin ningún vino compatible (carta sin dulces): se devuelve lo mejor
+  // que haya, avisando, en lugar de 0 vinos. La puntuación relativa se conserva.
+  if (!compatibles.length && puntuados.length && consultas.some(c => contextoVenta(normalizar(c)) === 'postre')) {
+    compatibles = puntuados.slice(0, 3).map(item => ({
+      ...item,
+      score: Math.max(0, item.score),
+      compatible: true,
+      sinDulceEnCarta: true,
+      motivo: `la carta no tiene vino dulce; es la opción menos dura con el postre (${item.motivo})`,
+    }))
+  }
   const prioridadTecnica = consultas.some(consulta => esJamonCurado(normalizar(consulta)))
   const bajo30 = prioridadTecnica ? null : compatibles.find(item => precioBotella(item.vino) <= 30)
   const sinLimite = prioridadTecnica ? null : compatibles.find(item => !bajo30 || item.vino.id !== bajo30.vino.id)
