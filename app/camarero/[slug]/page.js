@@ -11,6 +11,7 @@ import {
   criteriosEstructurales,
   esCarneRojaPotenteConsulta,
   lecturaMesa as lecturaMesaMotor,
+  motivoGenerosoSeco,
   prioridadEstiloCarneRoja,
   prioridadEstiloJamon,
 } from '../../lib/maridajeEngine'
@@ -19,6 +20,7 @@ import {
   TIMEOUT_GRAFO_VENTA_MS,
   conceptoGrafoVisible,
   consultaMotorPlatos,
+  desempatarVinos,
   grafoVentaPendiente,
   grafoVentaSinDatos,
 } from '../../lib/camareroGrafoEstado'
@@ -1149,7 +1151,7 @@ export default function Camarero() {
     if (metodo.frito && ['generoso', 'espumoso', 'blanco'].includes(vino.tipo)) score += 8
     if (metodo.frito && esGenerosoSeco(vino, textoVino)) {
       score += 12
-      motivo = 'su perfil salino y seco limpia la fritura y aguanta la grasa sin cansar'
+      motivo = motivoGenerosoSeco(consultaNormalizada)
     }
     if (metodo.frito && esEspumosoSeco(vino, textoVino)) {
       score += 12
@@ -1446,7 +1448,7 @@ export default function Camarero() {
             const diffPrioridad = prioridadEstiloCarneRoja(a.vino, consultas) - prioridadEstiloCarneRoja(b.vino, consultas)
             if (diffPrioridad !== 0) return diffPrioridad
           }
-          return b.score - a.score
+          return desempatarVinos(a, b)
         })
         const elegido = candidatos[0]
         if (!elegido) return null
@@ -1483,10 +1485,10 @@ export default function Camarero() {
           const diffPrioridad = prioridadEstiloCarneRoja(a.vino, consultas) - prioridadEstiloCarneRoja(b.vino, consultas)
           if (diffPrioridad !== 0) return diffPrioridad
         }
-        return b.score - a.score
+        return desempatarVinos(a, b)
       })
 
-    const semilla = `${consultaNormalizada}-${objetivoVenta}-${rotacionVenta}`
+    const semilla =`${consultaNormalizada}-${objetivoVenta}-${rotacionVenta}`
 
     const usados = new Set()
     const bodegasUsadas = new Set()

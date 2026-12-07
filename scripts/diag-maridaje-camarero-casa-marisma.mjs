@@ -25,7 +25,7 @@ import { analizarMaridaje } from '../app/lib/maridajeEngine.js'
 import { analizarConGrafo } from '../app/lib/chartierGraph.js'
 import { bonusChartierFamilias } from '../app/data/chartierFamilias.js'
 import { isLargeFormatWine } from '../app/lib/wineFormat.js'
-import { conceptoGrafoVisible, consultaMotorPlatos } from '../app/lib/camareroGrafoEstado.js'
+import { conceptoGrafoVisible, consultaMotorPlatos, desempatarVinos } from '../app/lib/camareroGrafoEstado.js'
 
 const TARGET_ID = '65d26545-7c7e-424c-9c29-33bfe8bbaafa'
 const TARGET_NAME_LC = 'casa marisma'
@@ -139,6 +139,8 @@ async function analizarPlato(plato, vinos) {
       const sinGrafo = item.score + familias + copa
       return {
         vino: vino.nombre,
+        stock: vino.stock,
+        precio: vino.precio_botella,
         tipo: vino.tipo,
         uva: vino.uva,
         veto: 'no',
@@ -155,7 +157,9 @@ async function analizarPlato(plato, vinos) {
       }
     })
 
-  const rank = (lista, campo) => [...lista].sort((a, b) => b[campo] - a[campo])
+  // Mismo desempate que el camarero (stock, PVP, nombre); --legacy ordena solo por puntuación
+  const comoItem = (x, campo) => ({ score: x[campo], vino: { stock: x.stock, precio_botella: x.precio, nombre: x.vino } })
+  const rank = (lista, campo) => [...lista].sort((a, b) => LEGACY ? b[campo] - a[campo] : desempatarVinos(comoItem(a, campo), comoItem(b, campo)))
   return {
     plato: plato.nombre,
     consulta,

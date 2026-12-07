@@ -34,7 +34,20 @@ export function conceptoGrafoVisible(concepto, textoPlato) {
   return ` ${normalizar(textoPlato)} `.includes(` ${c} `)
 }
 
-const CATEGORIAS_POSTRE = ['postre', 'postres', 'dulce', 'dulces', 'reposteria', 'dessert']
+// Orden estable de recomendaciones: mayor puntuación; si empatan, mayor
+// stock, menor PVP de botella y nombre. Así el orden no depende de cómo los
+// devuelva el motor ni de la sesión.
+export function desempatarVinos(a, b) {
+  const diff = (Number(b.score) || 0) - (Number(a.score) || 0)
+  if (Math.abs(diff) > 1e-6) return diff
+  const stock = (Number(b.vino?.stock) || 0) - (Number(a.vino?.stock) || 0)
+  if (stock) return stock
+  const precio = (Number(a.vino?.precio_botella) || 0) - (Number(b.vino?.precio_botella) || 0)
+  if (precio) return precio
+  return String(a.vino?.nombre || '').localeCompare(String(b.vino?.nombre || ''), 'es')
+}
+
+const CATEGORIAS_POSTRE =['postre', 'postres', 'dulce', 'dulces', 'reposteria', 'dessert']
 
 export function esPlatoPostre(plato) {
   const c = normalizar(plato?.categoria || '')
