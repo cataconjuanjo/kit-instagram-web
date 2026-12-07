@@ -9,6 +9,7 @@ import { actividadRealDesdeISO } from '../../lib/actividadReal'
 import { guardarAtribucionDesdeEventos } from '../../lib/recommendationAttribution'
 import { isLargeFormatWine } from '../../lib/wineFormat'
 import { limpiarMarcadorPerfiles } from '../../lib/wineProfileTags'
+import { normalizarStockParaMaridaje, sinStockCero } from '../../lib/maridajeStock'
 import {
   limpiarMencionesTemporales, limpiarTagsInternos, limpiarNotasDe,
   filtrarPalabrasProhibidasPost, asegurarMayusculas, aplicarFiltrosVoz,
@@ -366,12 +367,6 @@ function lineaFallback(consulta, item, idioma = 'es', soloCopa = false, index = 
   return `${vino.nombre} — Es ${base[Math.min(index, 2)]}. ${precio}`.trim()
 }
 
-
-function normalizarStockParaMaridaje(vinos = []) {
-  const controlStockActivo = vinos.some(vino => Number(vino?.stock) > 0)
-  if (controlStockActivo) return vinos
-  return vinos.map(vino => ({ ...vino, stock: null }))
-}
 
 function candidatoDesdeGrafo(item) {
   return {
@@ -746,7 +741,9 @@ export async function POST(request) {
     let prefill = ''
     let fallbackCandidatos = []
     let vinosRespuesta = vinos || []
-    let vinosParaClaude = vinosRespuesta
+    // En quiz la carta que ve Claude (y que valida la respuesta) nunca lleva
+    // vinos con stock 0 conocido.
+    let vinosParaClaude = modo === 'quiz' ? sinStockCero(vinosRespuesta) : vinosRespuesta
     const esSeguimiento = Boolean(mensajeSeguimiento && historial.length > 0)
     const esModoPlatosParaVino = !esSeguimiento && !['mesa', 'plato', 'quiz'].includes(modo)
 
@@ -825,7 +822,7 @@ export async function POST(request) {
         // Si hay menos de 2 compatibles (carta muy pequeña), usa todos para no quedarse sin opciones
         vinosParaClaude = motorCompatibles.size >= 2
           ? vinosRespuesta.filter(v => motorCompatibles.has(String(v.id || v.nombre)))
-          : vinosRespuesta
+          : sinStockCero(vinosRespuesta)
 
         // 3. GRAFO DE CHARTIER — da la inteligencia aromática sobre el conjunto compatible
         //    El resumen va al prompt; los candidatos se filtran por compatibilidad estructural
