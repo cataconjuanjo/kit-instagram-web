@@ -79,8 +79,10 @@ function objetivoBriefing(briefing) {
 function detalleVinoServicio(vino) {
   return [
     vino.bodega,
-    vino.margenPct ? `${vino.margenPct}% margen` : 'coste pendiente',
-    decimal(vino.precio_copa) > 0 ? 'por copa' : eur(vino.precio_botella),
+    // El margen es siempre de la botella (sobre PVP sin IVA); la copa solo indica disponibilidad.
+    vino.margenPct ? `${vino.margenPct}% margen botella` : 'coste pendiente',
+    eur(vino.precio_botella),
+    decimal(vino.precio_copa) > 0 ? 'también por copa' : null,
   ].filter(Boolean).join(' · ')
 }
 
