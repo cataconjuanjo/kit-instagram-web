@@ -15,6 +15,7 @@ import {
   prioridadEstiloJamon,
 } from '../../lib/maridajeEngine'
 import { consultarMaridajeGrafo } from '../../lib/maridajeGraphClient'
+import { TIMEOUT_GRAFO_VENTA_MS, grafoVentaPendiente, grafoVentaSinDatos } from '../../lib/camareroGrafoEstado'
 import { isLocalWine } from '../../lib/wineRegion'
 import { bonusChartierFamilias } from '../../data/chartierFamilias'
 import { isLargeFormatWine } from '../../lib/wineFormat'
@@ -1213,6 +1214,8 @@ export default function Camarero() {
   function calcularRecomendacionesVenta() {
     if (modoRecomendacionVenta === 'vino') return []
     if (!hayConsultaVenta()) return []
+    // No pintar un orden provisional: esperar al grafo (o a su fallo/timeout).
+    if (grafoVentaPendiente({ consulta: consultaGrafoVenta, numVinos: vinosGrafoPayload.length, grafoVenta })) return []
     const requiereCopa = objetivoVenta === 'copas' || objetivoVenta === 'sucesion_copas'
     const vinosParaMotor = vinos.filter(vino => {
       if (vino?.activo === false || vino?.stock === 0 || precioBotella(vino) <= 0) return false
@@ -1641,22 +1644,26 @@ export default function Camarero() {
 
     const controller = new AbortController()
     let cancelado = false
+    const timeout = setTimeout(() => controller.abort(), TIMEOUT_GRAFO_VENTA_MS)
 
     consultarMaridajeGrafo(
       { consulta: consultaGrafoVenta, vinos: vinosGrafoPayload },
       { signal: controller.signal }
     )
       .then(data => {
-        if (!cancelado) setGrafoVenta(data ? { ...data, consulta: consultaGrafoVenta } : null)
+        if (!cancelado) setGrafoVenta(data ? { ...data, consulta: consultaGrafoVenta } : grafoVentaSinDatos(consultaGrafoVenta))
       })
       .catch(error => {
         if (cancelado) return
-        setGrafoVenta(null)
+        // Resolver la consulta sin grafo para no dejar al camarero esperando.
+        setGrafoVenta(grafoVentaSinDatos(consultaGrafoVenta, 'error'))
         reportarErrorCliente('camarero_maridaje_grafo', error)
       })
+      .finally(() => clearTimeout(timeout))
 
     return () => {
       cancelado = true
+      clearTimeout(timeout)
       controller.abort()
     }
   }, [consultaGrafoVenta, vinosGrafoPayload])
