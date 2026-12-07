@@ -752,7 +752,18 @@ export function analizarMaridaje(consulta, vinos = []) {
     }
   }).sort((a, b) => compararPorMaridajeYNegocio(a, b, consultas))
 
-  const compatibles = puntuados.filter(item => item.compatible)
+  let compatibles = puntuados.filter(item => item.compatible)
+  // Postre sin ningún vino compatible (carta sin dulces): se devuelve lo mejor
+  // que haya, avisando, en lugar de 0 vinos. La puntuación relativa se conserva.
+  if (!compatibles.length && puntuados.length && consultas.some(c => contextoVenta(normalizar(c)) === 'postre')) {
+    compatibles = puntuados.slice(0, 3).map(item => ({
+      ...item,
+      score: Math.max(0, item.score),
+      compatible: true,
+      sinDulceEnCarta: true,
+      motivo: `la carta no tiene vino dulce; es la opción menos dura con el postre (${item.motivo})`,
+    }))
+  }
   const prioridadTecnica = consultas.some(consulta => esJamonCurado(normalizar(consulta)))
   const bajo30 = prioridadTecnica ? null : compatibles.find(item => precioBotella(item.vino) <= 30)
   const sinLimite = prioridadTecnica ? null : compatibles.find(item => !bajo30 || item.vino.id !== bajo30.vino.id)

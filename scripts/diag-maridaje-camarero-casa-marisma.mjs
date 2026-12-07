@@ -25,6 +25,7 @@ import { analizarMaridaje } from '../app/lib/maridajeEngine.js'
 import { analizarConGrafo } from '../app/lib/chartierGraph.js'
 import { bonusChartierFamilias } from '../app/data/chartierFamilias.js'
 import { isLargeFormatWine } from '../app/lib/wineFormat.js'
+import { conceptoGrafoVisible, consultaMotorPlatos } from '../app/lib/camareroGrafoEstado.js'
 
 const TARGET_ID = '65d26545-7c7e-424c-9c29-33bfe8bbaafa'
 const TARGET_NAME_LC = 'casa marisma'
@@ -36,6 +37,9 @@ const opt = name => {
 }
 const TOP = Number(opt('--top')) || 5
 const SALIDA_JSON = args.includes('--json')
+// --legacy: reproduce el comportamiento anterior a fix/demo-hyt (motor con la
+// consulta en texto, sin quitar el veto total ni filtrar motivos del grafo).
+const LEGACY = args.includes('--legacy')
 const PLATOS_POR_DEFECTO = ['arroz meloso de bogavante', 'arroz negro', 'atun rojo', '@postre']
 const platosPedidos = (opt('--platos') || '').split('|').map(s => s.trim()).filter(Boolean)
 
@@ -87,14 +91,15 @@ const cartaCamarero = vinos => vinos
   .slice(0, 120)
 
 // Igual que aplicarGrafoChartier() del camarero
-function bonusGrafo(item) {
+function bonusGrafo(item, textoPlato) {
   if (!item) return { bonus: 0, penalizacion: 0, motivo: '' }
   const ev = item.evidencias?.[0]
   const directo = item.evidencias?.some(e => e.origen === 'chartier_directo')
   const base = Math.log2(Math.max(2, Number(item.scoreGrafo) || 2)) * (directo ? 5.2 : 3.7)
   const bonus = Math.min(directo ? 44 : 28, Math.max(directo ? 16 : 8, base))
   const penalizacion = (item.riesgos?.length || 0) * 8
-  const motivo = ev?.concepto && ev?.wineLabel
+  const visible = LEGACY || !ev?.concepto || conceptoGrafoVisible(ev.concepto, textoPlato)
+  const motivo = visible && ev?.concepto && ev?.wineLabel
     ? directo ? `Conexión aromática: ${ev.concepto} con ${ev.wineLabel}` : `afinidad aromática por ${ev.familia || ev.concepto}`
     : ''
   return { bonus, penalizacion, motivo }
@@ -105,8 +110,10 @@ async function analizarPlato(plato, vinos) {
   const carta = cartaCamarero(vinos)
   const goldstein = analizarConGoldstein(consulta, carta)
   const bloqueados = new Set(goldstein.candidatos.filter(c => c.bloqueado).map(c => String(c.vino.id)))
+  // Igual que /api/maridaje-grafo: si el veto deja la carta vacía, no se veta nada.
+  if (!LEGACY && carta.length && carta.every(v => bloqueados.has(String(v.id)))) bloqueados.clear()
   const validada = carta.filter(v => !bloqueados.has(String(v.id)))
-  const motor = analizarMaridaje(consulta, validada)
+  const motor = analizarMaridaje(LEGACY ? consulta : consultaMotorPlatos([plato], consultaDesdePlato), validada)
   const grafo = await analizarConGrafo(consulta, validada)
   const grafoPorId = new Map((grafo?.candidatos || []).map(c => [String(c.vino.id), c]))
 
@@ -120,11 +127,13 @@ async function analizarPlato(plato, vinos) {
     })
     .map(item => {
       const vino = item.vino
-      const g = bonusGrafo(grafoPorId.get(String(vino.id)))
+      const g = bonusGrafo(grafoPorId.get(String(vino.id)), consulta)
       let familias = 0
+      let motivoFamilia = ''
       if (plato.familias_aromaticas?.familias?.length) {
         const r = bonusChartierFamilias(vino, plato.familias_aromaticas.familias)
         familias = Math.max(-8, Math.min(10, Number(r.bonus) || 0))
+        if (r.motivo && r.bonus > 0) motivoFamilia = r.motivo
       }
       const copa = vino.precio_copa ? 1 : 0
       const sinGrafo = item.score + familias + copa
@@ -141,6 +150,8 @@ async function analizarPlato(plato, vinos) {
         sinGrafo: Math.round(sinGrafo * 10) / 10,
         total: Math.round((sinGrafo + g.bonus - g.penalizacion) * 10) / 10,
         motivoGrafo: g.motivo,
+        // Texto visible en el camarero (sin los añadidos de sala por ticket/historial)
+        argumento: [g.motivo, motivoFamilia, item.motivo].filter(Boolean).join('; '),
       }
     })
 

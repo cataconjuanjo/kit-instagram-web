@@ -118,8 +118,12 @@ function compactarGoldstein(analisis) {
 
 export async function POST(request) {
   try {
-    const { consulta, vinos = [] } = await request.json()
+    const { consulta, consultaMotor, vinos = [] } = await request.json()
     const textoConsulta = Array.isArray(consulta) ? consulta.join(', ') : String(consulta || '')
+    // Opcional: consulta ya fragmentada para el motor (p. ej. postres enteros con [ctx:postre]).
+    const consultaParaMotor = Array.isArray(consultaMotor) && consultaMotor.some(Boolean)
+      ? consultaMotor.map(String).filter(Boolean)
+      : textoConsulta
     if (!textoConsulta.trim()) {
       return Response.json({ error: 'consulta requerida' }, { status: 400 })
     }
@@ -135,9 +139,14 @@ export async function POST(request) {
         .filter(item => item.bloqueado)
         .map(item => claveVino(item.vino))
     )
+    // Si el veto estructural deja la carta vacía (p. ej. un postre sin ningún
+    // vino dulce en carta), no se veta nada: mejor lo mejor que haya que 0 vinos.
+    const vetoTotal = carta.length > 0 && carta.every(vino => bloqueadosGoldstein.has(claveVino(vino)))
+    if (vetoTotal) bloqueadosGoldstein.clear()
     const cartaValidada = carta.filter(vino => !bloqueadosGoldstein.has(claveVino(vino)))
     const goldstein = compactarGoldstein(goldsteinAnalisis)
-    const motor = compactarMotor(analizarMaridaje(textoConsulta, cartaValidada))
+    if (vetoTotal && goldstein) goldstein.descartados = []
+    const motor = compactarMotor(analizarMaridaje(consultaParaMotor, cartaValidada))
     let analisis = null
     try {
       analisis = await analizarConGrafo(textoConsulta, cartaValidada)
