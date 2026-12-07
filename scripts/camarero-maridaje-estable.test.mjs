@@ -2,6 +2,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import { conceptoGrafoVisible, consultaMotorPlatos, grafoVentaPendiente, grafoVentaSinDatos } from '../app/lib/camareroGrafoEstado.js'
 import { matchScoreVinoLabel } from '../app/lib/chartierGraph.js'
+import { analizarMaridaje } from '../app/lib/maridajeEngine.js'
 
 const CONSULTA = 'Arroz meloso de bogavante (38 EUR)'
 
@@ -39,10 +40,25 @@ test('motivo: el concepto se muestra si está en el plato o es de una sola palab
   assert.equal(conceptoGrafoVisible('atun', 'Tataki de bonito'), true)
 })
 
-test('motor: los postres van enteros con [ctx:postre]; el resto se trocea como antes', () => {
+test('motor: cada plato va entero (una entrada por plato); los postres con [ctx:postre]', () => {
   const texto = p => `${p.nombre}: ${p.descripcion}`
   const postre = { nombre: 'Tarta de queso', descripcion: 'cremosa, al horno', categoria: 'Postres' }
   const arroz = { nombre: 'Arroz negro', descripcion: 'sepia, alioli', categoria: 'Arroces' }
-  assert.deepEqual(consultaMotorPlatos([postre], texto), ['Tarta de queso: cremosa, al horno [ctx:postre]'])
-  assert.deepEqual(consultaMotorPlatos([arroz], texto), 'Arroz negro: sepia, alioli'.split(',').map(s => s.trim()))
+  assert.deepEqual(consultaMotorPlatos([arroz], texto), ['Arroz negro: sepia, alioli'])
+  assert.deepEqual(consultaMotorPlatos([arroz, postre], texto), [
+    'Arroz negro: sepia, alioli',
+    'Tarta de queso: cremosa, al horno [ctx:postre]',
+  ])
+})
+
+test('motor: con un único plato no se habla de «vino puente para N platos»', () => {
+  const plato = { nombre: 'Arroz meloso de bogavante', descripcion: 'bogavante vivo, caldo umami de marisco, azafrán', categoria: 'Arroces' }
+  const consulta = consultaMotorPlatos([plato], p => `${p.nombre}: ${p.descripcion}`)
+  const vinos = [
+    { id: 'm', nombre: 'Manzanilla', tipo: 'generoso', uva: 'Palomino', precio_botella: 23, stock: 5 },
+    { id: 'a', nombre: 'Albariño', tipo: 'blanco', uva: 'Albariño', precio_botella: 25, stock: 5 },
+  ]
+  const r = analizarMaridaje(consulta, vinos)
+  assert.ok(r.candidatos.length > 0)
+  assert.ok(r.candidatos.every(c => !/vino puente para \d+ platos/.test(c.motivo || '')))
 })

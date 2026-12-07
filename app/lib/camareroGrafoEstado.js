@@ -41,15 +41,15 @@ export function esPlatoPostre(plato) {
   return CATEGORIAS_POSTRE.some(t => c.split(' ').includes(t))
 }
 
-// Consulta para el motor Armonía en /api/maridaje-grafo, una entrada por
-// fragmento. Los postres van enteros y con la pista [ctx:postre] (la misma que
-// usa la carta pública) para que el veto de dulzor no se aplique a trozos de
-// su descripción. El resto de platos conserva el troceado por comas que hace
-// hoy el motor con una consulta de texto, para no alterar sus resultados.
+// Consulta para el motor Armonía en /api/maridaje-grafo: una entrada por
+// plato, con su descripción entera. Si se enviara como texto, el motor la
+// trocearía por comas y trataría cada fragmento de la descripción como un
+// plato distinto («vino puente para 3 platos» con un único arroz, veto de
+// dulzor por fragmento en los postres). Los postres llevan además la pista
+// [ctx:postre], la misma que usa la carta pública.
 export function consultaMotorPlatos(platos = [], consultaDesdePlato) {
-  return platos.flatMap(plato => {
+  return platos.map(plato => {
     const texto = consultaDesdePlato(plato)
-    if (esPlatoPostre(plato)) return [`${texto} [ctx:postre]`]
-    return texto.split(',').map(parte => parte.trim()).filter(Boolean)
+    return esPlatoPostre(plato) ? `${texto} [ctx:postre]` : texto
   })
 }

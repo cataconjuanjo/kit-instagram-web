@@ -17,7 +17,7 @@
  * Uso:
  *   node --env-file=.env.local scripts/diag-maridaje-camarero-casa-marisma.mjs [--snapshot <ruta.json>]
  *   node scripts/diag-maridaje-camarero-casa-marisma.mjs --from-snapshot <ruta.json>
- * Opciones: --platos "Arroz meloso de bogavante|Arroz negro con sepia"  --top 5  --json
+ * Opciones: --platos "Arroz meloso de bogavante|Arroz negro con sepia" | --todos  --top 5  --json
  */
 import fs from 'fs'
 import { analizarConGoldstein } from '../app/lib/goldsteinStructural.js'
@@ -167,6 +167,7 @@ async function analizarPlato(plato, vinos) {
 }
 
 function elegirPlatos(platos) {
+  if (args.includes('--todos')) return platos
   const objetivos = platosPedidos.length ? platosPedidos : PLATOS_POR_DEFECTO
   return objetivos.map(obj => {
     if (obj === '@postre') {
