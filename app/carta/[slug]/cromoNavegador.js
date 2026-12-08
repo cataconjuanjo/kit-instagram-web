@@ -4,8 +4,9 @@
  * Integración de la carta pública con la interfaz de Safari/iPhone.
  *
  * Mientras la carta está montada:
- *  - <meta name="theme-color">: color de la cabecera del tema ON (banda) o el
- *    fondo de la carta estándar; en ficha/comparador, su barra superior.
+ *  - <meta name="theme-color">: color de la banda de la cabecera (tema ON o
+ *    cabecera nueva de la carta estándar); con la cabecera antigua, el fondo;
+ *    en ficha/comparador, su barra superior.
  *    Se recalcula al cambiar de vista y cuando se aplica/retira el tema ON.
  *  - html y body con el color de fondo de la vista: el rebote del scroll y las
  *    zonas seguras no enseñan blanco.
@@ -78,6 +79,9 @@ export function useCromoNavegador({ activo, modo = 'carta', colorPrimario, color
         const cs = getComputedStyle(html)
         tema = hex(cs.getPropertyValue('--cdp-hero-banda'))
         fondo = hex(cs.getPropertyValue('--cdp-fondo'))
+      } else if (html.hasAttribute('data-cabecera-banda')) {
+        // Carta estándar con la cabecera nueva: la barra casa con su banda.
+        tema = hex(html.getAttribute('data-cabecera-banda'))
       }
       if (!fondo) fondo = hex(colorFondo) || '#fffaf0'
       if (!tema) tema = fondo
@@ -94,7 +98,7 @@ export function useCromoNavegador({ activo, modo = 'carta', colorPrimario, color
     // El tema ON se aplica de forma diferida (atributo en <html> y <style> en
     // <head>): se recalcula cuando cambian.
     const obs = new MutationObserver(aplicar)
-    obs.observe(html, { attributes: true, attributeFilter: ['data-carta-diseno-pdf'] })
+    obs.observe(html, { attributes: true, attributeFilter: ['data-carta-diseno-pdf', 'data-cabecera-banda'] })
     obs.observe(document.head, { childList: true, subtree: true, characterData: true })
 
     return () => {

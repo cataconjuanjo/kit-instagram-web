@@ -94,6 +94,12 @@ function CabeceraEstandarInterna({
   useEffect(() => {
     if (!colores) onFallo?.()
   }, [colores, onFallo])
+  // theme-color de Safari: cromoNavegador.js usa la banda de esta cabecera.
+  useEffect(() => {
+    if (!colores?.banda || typeof document === 'undefined') return undefined
+    document.documentElement.setAttribute('data-cabecera-banda', colores.banda)
+    return () => document.documentElement.removeAttribute('data-cabecera-banda')
+  }, [colores])
   if (!colores || !restaurante) return null
   const logos = restaurante.logo_url ? [{ url: restaurante.logo_url }] : []
   const style = {

@@ -10,6 +10,15 @@ test('carta estándar: tema = fondo = color_fondo (o el fondo claro por defecto)
   assert.deepEqual(coloresCromo({ color_fondo: 'basura' }), { tema: FONDO_CARTA_ESTANDAR, fondo: FONDO_CARTA_ESTANDAR })
 })
 
+test('carta estándar con cabecera nueva: tema = banda de la cabecera', async () => {
+  const { coloresCabeceraEstandar } = await import('../app/lib/cartaDigitalDisenoPdf.js')
+  const carmen = { color_fondo: '#f7f3ee', color_acento: '#a0522d' }
+  const c = coloresCromo(carmen, { cabeceraNueva: true })
+  assert.equal(c.tema, coloresCabeceraEstandar(carmen).banda)
+  assert.equal(c.fondo, '#f7f3ee')
+  assert.equal(estiloBarraEstado(c.tema), 'black-translucent')
+})
+
 test('diseño PDF ON: tema = banda de la cabecera, fondo = fondo del tema', () => {
   const rest = { color_fondo: '#1a1a2e', color_acento: '#c9a96e', carta_pdf_opciones: {} }
   const d = resolverDisenoPdfDigital(rest)
