@@ -86,7 +86,7 @@ class LimiteCabecera extends Component {
 
 function CabeceraEstandarInterna({
   restaurante, idioma, textos, heroStyle, totalVinos, meta, experiencia,
-  onCambiarIdioma, onFallo,
+  onCambiarIdioma, onFallo, kicker,
 }) {
   const colores = useMemo(() => {
     try { return coloresCabeceraEstandar(restaurante) } catch { return null }
@@ -110,7 +110,7 @@ function CabeceraEstandarInterna({
     <CabeceraBanda
       nombre={restaurante.nombre}
       logos={logos}
-      kicker={textos.carta}
+      kicker={kicker || textos.carta}
       idioma={idioma}
       onCambiarIdioma={onCambiarIdioma}
       totalVinos={totalVinos}
