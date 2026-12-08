@@ -174,7 +174,13 @@ async function resolverOCrearVinoAnada(supabase, nombreCrudo, bodegaCruda, anada
   // dedup del paso 7b: cargar bodegas del proveedor y filtrar en memoria.
   let bodegaId = null
   if (bodegaNorm) {
-    const { data: todas } = await supabase.from('bodega').select('id, nombre')
+    const todas = await fetchPaginado(
+      'bodega (resolverOCrearVinoAnada)',
+      (desde, limite) => supabase
+        .from('bodega').select('id, nombre')
+        .order('id')
+        .range(desde, desde + limite - 1),
+    )
     const bdExist = (todas || []).find(b => normalizar(b.nombre) === bodegaNorm) || null
     if (bdExist) {
       bodegaId = bdExist.id
@@ -404,8 +410,13 @@ async function main() {
   if (provErr || !prov) { console.error(`Proveedor no encontrado: ${proveedorId}`); process.exit(1) }
 
   // 2. Zonas canónicas
-  const { data: zonasRef } = await supabase
-    .from('ref_denominaciones_es').select('nombre_oficial')
+  const zonasRef = await fetchPaginado(
+    'ref_denominaciones_es',
+    (desde, limite) => supabase
+      .from('ref_denominaciones_es').select('nombre_oficial')
+      .order('id')
+      .range(desde, desde + limite - 1),
+  )
   const zonasSet = new Set((zonasRef || []).map(z => normalizar(z.nombre_oficial)))
 
   // 3. Cargar y validar el fichero de entrada
@@ -520,9 +531,14 @@ async function main() {
   }
 
   // 6. Tarifas publicadas de otros proveedores (para alternativas)
-  const { data: otrasPublicadas } = await supabase
-    .from('tarifa').select('id, proveedor_id, proveedores_vino:proveedor_id(nombre)')
-    .eq('estado', 'publicada').neq('proveedor_id', proveedorId)
+  const otrasPublicadas = await fetchPaginado(
+    `tarifa (publicadas de otros proveedores)`,
+    (desde, limite) => supabase
+      .from('tarifa').select('id, proveedor_id, proveedores_vino:proveedor_id(nombre)')
+      .eq('estado', 'publicada').neq('proveedor_id', proveedorId)
+      .order('id')
+      .range(desde, desde + limite - 1),
+  )
   const otrasTarifaIds = (otrasPublicadas || []).map(t => t.id)
   const otrasNombreMap = Object.fromEntries((otrasPublicadas || []).map(t => [t.id, t.proveedores_vino?.nombre || '?']))
 
@@ -613,7 +629,13 @@ async function main() {
   const UMBRAL_DEDUP = 0.45  // pendiente calibración con tabla real — ver scripts/_calibrar-dedup-umbral.js
   const dedupPendientes = []
   if (altas.length) {
-    const { data: bodegas } = await supabase.from('bodega').select('id, nombre')
+    const bodegas = await fetchPaginado(
+      'bodega (dedup 7b)',
+      (desde, limite) => supabase
+        .from('bodega').select('id, nombre')
+        .order('id')
+        .range(desde, desde + limite - 1),
+    )
     const bodegaIdPorNorm = Object.fromEntries((bodegas || []).map(b => [normalizar(b.nombre), b.id]))
     for (let i = altas.length - 1; i >= 0; i--) {
       const a = altas[i]
@@ -628,8 +650,13 @@ async function main() {
       }
 
       if (bodegaId) {
-        const { data: vinosBodega } = await supabase
-          .from('vino').select('id, nombre').eq('bodega_id', bodegaId)
+        const vinosBodega = await fetchPaginado(
+          `vino (bodega_id=${bodegaId})`,
+          (desde, limite) => supabase
+            .from('vino').select('id, nombre').eq('bodega_id', bodegaId)
+            .order('id')
+            .range(desde, desde + limite - 1),
+        )
         const similares = (vinosBodega || []).filter(v => simJaccard(v.nombre, a.nombre_crudo) >= UMBRAL_DEDUP)
         if (similares.length) {
           dedupPendientes.push({ ...a, razon: 'similitud', similares: similares.map(s => s.nombre) })
@@ -646,10 +673,15 @@ async function main() {
   ].filter(Boolean)
   const cartaImpacto = { totalLineas: 0, restaurantes: [] }
   if (vinoIdsAfectados.length) {
-    const { data: cartaVinos } = await supabase
-      .from('vinos')
-      .select('id, nombre, precio_botella, vino_id, restaurante_id, restaurantes:restaurante_id(nombre)')
-      .in('vino_id', [...new Set(vinoIdsAfectados)])
+    const cartaVinos = await fetchPaginado(
+      'vinos (impacto en cartas)',
+      (desde, limite) => supabase
+        .from('vinos')
+        .select('id, nombre, precio_botella, vino_id, restaurante_id, restaurantes:restaurante_id(nombre)')
+        .in('vino_id', [...new Set(vinoIdsAfectados)])
+        .order('id')
+        .range(desde, desde + limite - 1),
+    )
     if (cartaVinos?.length) {
       const byRestaurante = {}
       for (const cv of cartaVinos) {
@@ -675,10 +707,15 @@ async function main() {
   //     se crearían / actualizarían si el usuario pasara a --apply.
   const previsionPcv = { crearian: 0, actualizarian: 0 }
   // Cargamos TODO el pcv del proveedor una vez para hacer el match local.
-  const { data: pcvProv } = await supabase
-    .from('proveedor_catalogo_vinos')
-    .select('id, nombre, bodega, formato, anada, referencia')
-    .eq('proveedor_id', proveedorId)
+  const pcvProv = await fetchPaginado(
+    `proveedor_catalogo_vinos (previsión de proveedor ${proveedorId})`,
+    (desde, limite) => supabase
+      .from('proveedor_catalogo_vinos')
+      .select('id, nombre, bodega, formato, anada, referencia')
+      .eq('proveedor_id', proveedorId)
+      .order('id')
+      .range(desde, desde + limite - 1),
+  )
   const pcvPorReferencia = new Map()
   const pcvPorClave = new Map()
   for (const row of (pcvProv || [])) {
@@ -836,8 +873,13 @@ async function main() {
     if (!nombre) return null
     const norm = normalizar(nombre)
     if (!bodegasCacheArr) {
-      const { data } = await supabase.from('bodega').select('id, nombre')
-      bodegasCacheArr = Array.isArray(data) ? data : []
+      bodegasCacheArr = await fetchPaginado(
+        'bodega (cache enlace pcv)',
+        (desde, limite) => supabase
+          .from('bodega').select('id, nombre')
+          .order('id')
+          .range(desde, desde + limite - 1),
+      )
     }
     const match = bodegasCacheArr.find(b => normalizar(b.nombre) === norm)
     return match ? match.id : null

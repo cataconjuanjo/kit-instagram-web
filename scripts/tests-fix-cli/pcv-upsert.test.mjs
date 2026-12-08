@@ -36,13 +36,17 @@ function crearSupabaseMock(seed = {}) {
     let filtros = []
     let modo = null   // 'select' | 'insert' | 'update'
     let payload = null
+    let rango = null  // [desde, hasta] si se llamó .range()
 
     const chain = {
       select() { return chain },
       eq(col, val) { filtros.push({ col, val }); return chain },
+      order() { return chain },
+      range(desde, hasta) { rango = [desde, hasta]; return chain },
       _match() {
         const arr = store.get(tabla) || []
-        return arr.filter(f => filtros.every(({ col, val }) => String(f[col]) === String(val)))
+        const m = arr.filter(f => filtros.every(({ col, val }) => String(f[col]) === String(val)))
+        return rango ? m.slice(rango[0], rango[1] + 1) : m
       },
       async maybeSingle() {
         if (modo === 'insert' || modo === 'update') return _runWrite(true)
