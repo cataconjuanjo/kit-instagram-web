@@ -205,6 +205,147 @@ html[data-carta-diseno-pdf] [class*="_bottomNavBtn"][aria-selected="true"] {
   color: var(--cdp-acento-ficha) !important;
   border-top-color: var(--cdp-acento) !important;
 }
+
+/* ── ¿Qué pido? (Sumiller): mismo tema que la vista Carta ─────────────── */
+html[data-carta-diseno-pdf] [class*="_sommelierIntro"] {
+  background: var(--cdp-ficha) !important;
+  border-color: var(--cdp-ficha-borde) !important;
+}
+html[data-carta-diseno-pdf] [class*="_sommelierTitle"] { color: var(--cdp-texto) !important; font-family: var(--cdp-f-titulo) !important; }
+html[data-carta-diseno-pdf] [class*="_sommelierText"] { color: var(--cdp-texto-2) !important; }
+html[data-carta-diseno-pdf] div[class*="_sommelierModeTabs"] {
+  background: var(--cdp-fondo) !important;
+  box-shadow: inset 0 0 0 1px var(--cdp-ficha-borde);
+}
+html[data-carta-diseno-pdf] div[class*="_sommelierModeTabs"] button { color: var(--cdp-texto-2-fondo) !important; }
+html[data-carta-diseno-pdf] div[class*="_sommelierModeTabs"] button[class*="_sommelierModeActive"] {
+  background: var(--cdp-acento) !important;
+  color: var(--cdp-texto-acento) !important;
+  box-shadow: none !important;
+}
+html[data-carta-diseno-pdf] [class*="_dishSearchPanel"] { background: color-mix(in srgb, var(--cdp-fondo) 94%, transparent) !important; }
+
+html[data-carta-diseno-pdf] button[class*="_accordionHead"] {
+  background: transparent !important;
+  border-bottom-color: var(--cdp-ficha-borde) !important;
+  color: var(--cdp-texto-fondo) !important;
+}
+html[data-carta-diseno-pdf] button[class*="_accordionHead"] [class*="_sectionTitle"] {
+  color: var(--cdp-acento-fondo) !important;
+  font-family: var(--cdp-f-titulo) !important;
+  font-weight: 600 !important;
+}
+html[data-carta-diseno-pdf] button[class*="_accordionHead"] [class*="_sectionSub"] { color: var(--cdp-texto-2-fondo) !important; }
+html[data-carta-diseno-pdf] [class*="_accordionIcon"] {
+  color: var(--cdp-acento-fondo) !important;
+  border-color: var(--cdp-acento) !important;
+  background: transparent !important;
+}
+html[data-carta-diseno-pdf] div[class*="_dishList"] {
+  background: var(--cdp-ficha) !important;
+  border: 1px solid var(--cdp-ficha-borde) !important;
+  border-radius: 8px;
+  overflow: hidden;
+}
+html[data-carta-diseno-pdf] article[class*="_dishCard"] {
+  background: var(--cdp-ficha) !important;
+  border-bottom-color: var(--cdp-ficha-borde) !important;
+  color: var(--cdp-texto) !important;
+}
+html[data-carta-diseno-pdf] article[class*="_dishSelected"] { background: var(--cdp-sup-acento) !important; }
+html[data-carta-diseno-pdf] [class*="_dishName"] { color: var(--cdp-texto) !important; font-family: var(--cdp-f-cuerpo) !important; }
+html[data-carta-diseno-pdf] [class*="_dishPrice"] { color: var(--cdp-acento-ficha) !important; font-family: var(--cdp-f-cuerpo) !important; font-variant-numeric: tabular-nums; }
+html[data-carta-diseno-pdf] [class*="_dishAdd"] { color: var(--cdp-texto-2) !important; }
+html[data-carta-diseno-pdf] article[class*="_dishSelected"] [class*="_dishName"],
+html[data-carta-diseno-pdf] article[class*="_dishSelected"] [class*="_dishAdd"] { color: var(--cdp-texto-sup-acento) !important; }
+html[data-carta-diseno-pdf] article[class*="_dishSelected"] [class*="_dishPrice"] { color: var(--cdp-texto-2-sup-acento) !important; }
+html[data-carta-diseno-pdf] div[class*="_empty"] {
+  background: var(--cdp-ficha) !important;
+  color: var(--cdp-texto-2) !important;
+  border-color: var(--cdp-ficha-borde) !important;
+}
+
+/* Panel de selección / recomendación: banda oscura derivada del fondo
+   (la misma de la cabecera), texto claro con AA garantizado. */
+html[data-carta-diseno-pdf] section[class*="_selectedPanel"] {
+  background: var(--cdp-hero-banda) !important;
+  color: var(--cdp-hero-texto) !important;
+  box-shadow: inset 0 0 0 1px var(--cdp-ficha-borde);
+}
+html[data-carta-diseno-pdf] [class*="_selectedHead"],
+html[data-carta-diseno-pdf] [class*="_aiResultNotice"],
+html[data-carta-diseno-pdf] [class*="_selectedRemove"] { color: var(--cdp-hero-texto-suave) !important; }
+html[data-carta-diseno-pdf] [class*="_selectedDishName"] { color: var(--cdp-hero-texto) !important; font-family: var(--cdp-f-cuerpo) !important; }
+html[data-carta-diseno-pdf] [class*="_answerText"] { color: var(--cdp-hero-texto) !important; font-family: var(--cdp-f-cuerpo) !important; }
+html[data-carta-diseno-pdf] button[class*="_modeButtonActive"] {
+  background: var(--cdp-acento) !important;
+  border-color: var(--cdp-acento) !important;
+  color: var(--cdp-texto-acento) !important;
+}
+html[data-carta-diseno-pdf] button[class*="_recommendButton"]:not(:disabled) {
+  background: var(--cdp-acento) !important;
+  color: var(--cdp-texto-acento) !important;
+}
+html[data-carta-diseno-pdf] [class*="_answerActions"] button:first-child {
+  background: var(--cdp-ficha) !important;
+  color: var(--cdp-texto) !important;
+}
+html[data-carta-diseno-pdf] section[class*="_selectedPanel"] textarea {
+  background: var(--cdp-ficha) !important;
+  color: var(--cdp-texto) !important;
+  border-color: var(--cdp-ficha-borde) !important;
+}
+html[data-carta-diseno-pdf] section[class*="_selectedPanel"] textarea::placeholder { color: var(--cdp-texto-2) !important; opacity: 1; }
+/* Recomiéndame: opciones del cuestionario y etiquetas de respuesta */
+html[data-carta-diseno-pdf] section[class*="_selectedPanel"] div[style*="flex-direction: column"] > button {
+  background: var(--cdp-ficha) !important;
+  color: var(--cdp-texto) !important;
+  border-color: var(--cdp-ficha-borde) !important;
+  font-family: var(--cdp-f-cuerpo) !important;
+}
+html[data-carta-diseno-pdf] section[class*="_selectedPanel"] div[style*="flex-direction: column"] > button[style*="color: rgb(255, 255, 255)"] {
+  background: var(--cdp-acento) !important;
+  color: var(--cdp-texto-acento) !important;
+  border-color: var(--cdp-acento) !important;
+}
+html[data-carta-diseno-pdf] section[class*="_selectedPanel"] span[style*="border-radius: 20px"] {
+  background: var(--cdp-acento) !important;
+  color: var(--cdp-texto-acento) !important;
+}
+/* Resultado: fichas de vino como las de la vista Carta ON */
+html[data-carta-diseno-pdf] article[class*="_recomendadorCard"] {
+  background: var(--cdp-ficha) !important;
+  border: 1px solid var(--cdp-ficha-borde) !important;
+  border-radius: 8px !important;
+  color: var(--cdp-texto) !important;
+}
+html[data-carta-diseno-pdf] [class*="_recomendadorCardNombre"] {
+  color: var(--cdp-texto) !important;
+  font-family: var(--cdp-f-cuerpo) !important;
+  text-transform: uppercase;
+  letter-spacing: 0.02em;
+}
+html[data-carta-diseno-pdf] [class*="_recomendadorCardBodega"],
+html[data-carta-diseno-pdf] [class*="_recomendadorArgumento"] { color: var(--cdp-texto-2) !important; font-family: var(--cdp-f-cuerpo); }
+html[data-carta-diseno-pdf] [class*="_recomendadorPrecio"] {
+  color: var(--cdp-acento-ficha) !important;
+  font-family: var(--cdp-f-cuerpo);
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+
+/* Comparar dos vinos (DuelCartaView) */
+html[data-carta-diseno-pdf] section[class*="_duelWrap"] { background: var(--cdp-hero-banda) !important; }
+html[data-carta-diseno-pdf] section[class*="_duelWrap"]::before { display: none !important; }
+html[data-carta-diseno-pdf] button[class*="_tipoChipActive"],
+html[data-carta-diseno-pdf] button[class*="_startBtn"],
+html[data-carta-diseno-pdf] [class*="_vsBadge"] {
+  background: var(--cdp-acento) !important;
+  border-color: var(--cdp-acento) !important;
+  color: var(--cdp-texto-acento) !important;
+}
+html[data-carta-diseno-pdf] [class*="_labelCardChamp"] { border-color: var(--cdp-acento) !important; }
+html[data-carta-diseno-pdf] [class*="_champBadge"] { color: var(--cdp-hero-texto) !important; }
 `
     let tag = document.getElementById('carta-diseno-pdf-tema')
     if (!tag) {
@@ -267,12 +408,20 @@ function Presentacion({ texto, idioma }) {
   )
 }
 
-function CabeceraInterna({
-  restaurante, idioma, textos, heroStyle, totalVinos, meta, experiencia,
-  onCambiarIdioma, onFallo,
-}) {
+// Tema global ON: montado por page.js en la MISMA posición en las vistas
+// Carta y ¿Qué pido?, así React lo conserva al cambiar de pestaña (no se
+// retira ni parpadea) y solo se retira al desmontar la carta.
+function TemaInterno({ restaurante, onFallo }) {
   const diseno = useDiseno(restaurante, onFallo)
   useTemaGlobal(diseno)
+  return null
+}
+
+function CabeceraInterna({
+  restaurante, idioma, textos, heroStyle, totalVinos, meta, experiencia,
+  onCambiarIdioma, onFallo, kicker,
+}) {
+  const diseno = useDiseno(restaurante, onFallo)
   if (!diseno) return null
   const logos = diseno.logosCabecera
   const descripcion = textoDescripcion(diseno, idioma)
@@ -282,7 +431,7 @@ function CabeceraInterna({
       <CabeceraBanda
         nombre={restaurante.nombre}
         logos={logos}
-        kicker={textos.carta}
+        kicker={kicker || textos.carta}
         idioma={idioma}
         onCambiarIdioma={onCambiarIdioma}
         totalVinos={totalVinos}
@@ -403,6 +552,7 @@ function PieInterno({ restaurante, idioma, onFallo }) {
   return <>{textoPie(diseno, idioma)}</>
 }
 
+export const TemaDisenoPdf = con(null, TemaInterno)
 export const CabeceraDisenoPdf = con(null, CabeceraInterna)
 export const ListadoDisenoPdf = con(null, ListadoInterno)
 export const PieDisenoPdf = con(null, PieInterno)

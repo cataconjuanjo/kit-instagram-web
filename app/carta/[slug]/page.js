@@ -29,6 +29,7 @@ import WineProfileRadarChart from '../../components/WineProfileRadarChart'
 import DuelCartaView from './DuelCartaView'
 import styles from './carta.module.css'
 import dynamic from 'next/dynamic'
+import GarantiaContraste from './GarantiaContraste'
 
 // Rama opcional "diseño PDF" (ver CartaDisenoPdf.js). Solo se descarga y
 // monta si la API devuelve restaurante.diseno_pdf_digital === true (flag de
@@ -38,6 +39,10 @@ function FalloCargaDisenoPdf({ onFallo }) {
   useEffect(() => { onFallo?.() }, [onFallo])
   return null
 }
+// Tema ON persistente: primer hijo de la raíz en TODAS las vistas (Carta,
+// ¿Qué pido?, ficha y comparador) para que React lo conserve al cambiar de
+// vista y solo se retire al desmontar la carta.
+const TemaDisenoPdf = dynamic(() => import('./CartaDisenoPdf').then(m => m.TemaDisenoPdf).catch(() => FalloCargaDisenoPdf), { ssr: false, loading: () => null })
 const CabeceraDisenoPdf = dynamic(() => import('./CartaDisenoPdf').then(m => m.CabeceraDisenoPdf).catch(() => FalloCargaDisenoPdf), { ssr: false, loading: () => null })
 const ListadoDisenoPdf = dynamic(() => import('./CartaDisenoPdf').then(m => m.ListadoDisenoPdf).catch(() => FalloCargaDisenoPdf), { ssr: false, loading: () => null })
 // Cabecera "banda" en la carta estándar (flag CARTA_CABECERA_NUEVA): solo se
@@ -1572,6 +1577,7 @@ export default function CartaPublica() {
 
   return (
     <div style={{ minHeight: '100vh', background: '#fafafa', fontFamily: 'system-ui, sans-serif' }}>
+      {disenoPdfActivo && <TemaDisenoPdf restaurante={restaurante} onFallo={marcarFalloDisenoPdf} />}
       <div style={{ background: colorPrimario, padding: '20px 24px', display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
         <div style={{ display: 'flex', alignItems: 'center', gap: 16 }}>
           <button type="button" aria-label="Volver a la carta" onClick={() => setMostrarComparador(false)} style={{ background: 'none', border: 'none', fontSize: 22, cursor: 'pointer', color: '#fff', padding: '0 8px', minWidth: 44, minHeight: 44, display: 'inline-flex', alignItems: 'center' }}>←</button>
@@ -1743,6 +1749,7 @@ export default function CartaPublica() {
     })
     return (
     <div style={{ minHeight: '100vh', background: '#fafafa', fontFamily: 'system-ui, sans-serif' }}>
+      {disenoPdfActivo && <TemaDisenoPdf restaurante={restaurante} onFallo={marcarFalloDisenoPdf} />}
       <div style={{ background: colorPrimario, padding: '20px 24px', display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
         <div style={{ display: 'flex', alignItems: 'center', gap: 16 }}>
           <button type="button" onClick={cerrarFichaVino} style={{ background: 'none', border: 'none', fontSize: 22, cursor: 'pointer', color: '#fff', padding: '0 8px', minWidth: 44, minHeight: 44, display: 'inline-flex', alignItems: 'center', gap: 8 }}>←<span style={{ fontSize: 13, fontWeight: 600, letterSpacing: '0.04em', opacity: 0.75 }}>Volver</span></button>
@@ -1855,6 +1862,7 @@ export default function CartaPublica() {
 
   if (vista === 'carta') return (
     <div className={`${styles.shell} ${claseTipografia} ${!bannerArmoniaCerrado ? styles.shellWithBubble : ''} ${vinosComparador.length > 0 && bannerArmoniaCerrado ? styles.shellWithComparador : ''}`}>
+      {disenoPdfActivo && <TemaDisenoPdf restaurante={restaurante} onFallo={marcarFalloDisenoPdf} />}
       {restaurante?.modo_prueba && (
         <PreviewModeBanner
           styles={styles}
@@ -2237,6 +2245,7 @@ export default function CartaPublica() {
 
   if (vista === 'sommelier') return (
     <div className={`${styles.shell} ${claseTipografia}`}>
+      {disenoPdfActivo && <TemaDisenoPdf restaurante={restaurante} onFallo={marcarFalloDisenoPdf} />}
       {restaurante?.modo_prueba && (
         <PreviewModeBanner
           styles={styles}
@@ -2252,6 +2261,33 @@ export default function CartaPublica() {
           <a href="/demo/taberna-del-puerto">Volver a la muestra</a>
         </div>
       )}
+      {disenoPdfActivo ? (
+        <CabeceraDisenoPdf
+          restaurante={restaurante}
+          idioma={idioma}
+          textos={i}
+          kicker={i.sommelier}
+          heroStyle={heroStyle()}
+          totalVinos={vinos.length}
+          meta={!esRestauranteDemo(restaurante) && restaurante.ciudad ? ` · ${restaurante.ciudad}` : ''}
+          experiencia={<ExperienceSignal experiencia={restaurante.experiencia_publica} />}
+          onCambiarIdioma={() => setIdioma(idioma === 'es' ? 'en' : 'es')}
+          onFallo={marcarFalloDisenoPdf}
+        />
+      ) : cabeceraNuevaActiva ? (
+        <CabeceraBandaEstandar
+          restaurante={restaurante}
+          idioma={idioma}
+          textos={i}
+          kicker={i.sommelier}
+          heroStyle={heroStyle()}
+          totalVinos={vinos.length}
+          meta={!esRestauranteDemo(restaurante) && restaurante.ciudad ? ` · ${restaurante.ciudad}` : ''}
+          experiencia={<ExperienceSignal experiencia={restaurante.experiencia_publica} />}
+          onCambiarIdioma={() => setIdioma(idioma === 'es' ? 'en' : 'es')}
+          onFallo={marcarFalloCabeceraNueva}
+        />
+      ) : (
       <header className={styles.hero} style={heroStyle()}>
         <div className={styles.heroTop}>
           <div>
@@ -2277,8 +2313,10 @@ export default function CartaPublica() {
         </div>
 
       </header>
+      )}
 
       <main className={styles.content}>
+        <GarantiaContraste />
         <section className={styles.sommelierIntro}>
           <h2 className={styles.sommelierTitle}>{modoSommelier === 'quiz' ? i.recomendame : modoSommelier === 'vino' ? i.vinoManda : modoSommelier === 'duelo' ? i.duelo : i.quePedir}</h2>
           <p className={styles.sommelierText}>{modoSommelier === 'quiz' ? i.quizSubtitulo : modoSommelier === 'vino' ? i.vinoMandaSub : modoSommelier === 'duelo' ? i.dueloSub : i.seleccionaPlatos}</p>
