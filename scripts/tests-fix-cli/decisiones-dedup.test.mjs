@@ -132,6 +132,6 @@ test('nuevo: libera sin resolver vino; líneas sin decisión y bodega_no_reconoc
 
 test('CLI: integra --decisiones-dedup y usa el vino forzado en 10c', () => {
   assert.match(cliSrc, /getArg\('--decisiones-dedup'\)/)
-  assert.match(cliSrc, /vinoIdForzado\s*\n?\s*\?\s*await resolverOCrearAnada\(supabase, vinoIdForzado/)
+  assert.match(cliSrc, /vinoIdForzado\s*\r?\n?\s*\?\s*(await )?resolverOCrearAnada\(supabase, vinoIdForzado/)
   assert.match(cliSrc, /DECISIONES DEDUP/)
 })

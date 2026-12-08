@@ -50,6 +50,7 @@ const crypto = require('crypto')
 const { fetchPaginado } = require('./lib/paginadoSupabase')
 const { resolverPcv } = require('./lib/upsertPcv')
 const { cargarDecisiones, aplicarDecisionesDedup } = require('./lib/decisionesDedup')
+const { resolverOCrearAnada, resolverLineasParaOferta, errorSupabase } = require('./lib/vinoAnada')
 
 try { process.loadEnvFile(path.join(__dirname, '..', '.env.local')) } catch {}
 
@@ -186,8 +187,9 @@ async function resolverOCrearVinoAnada(supabase, nombreCrudo, bodegaCruda, anada
     if (bdExist) {
       bodegaId = bdExist.id
     } else {
-      const { data: bdNew } = await supabase
+      const { data: bdNew, error: bdErr } = await supabase
         .from('bodega').insert({ nombre: bodegaCruda }).select('id').single()
+      if (bdErr) throw new Error(`insertando bodega "${bodegaCruda}": ${errorSupabase(bdErr)}`)
       bodegaId = bdNew?.id || null
     }
   }
@@ -196,36 +198,22 @@ async function resolverOCrearVinoAnada(supabase, nombreCrudo, bodegaCruda, anada
   let vinoId = null
   const vinoQ = supabase.from('vino').select('id').eq('nombre_norm', nombreNorm)
   if (bodegaId) vinoQ.eq('bodega_id', bodegaId)
-  const { data: vinoExist } = await vinoQ.maybeSingle()
+  const { data: vinoExist, error: vinoErr } = await vinoQ.maybeSingle()
+  if (vinoErr) throw new Error(`buscando vino "${nombreCrudo}" (bodega_id=${bodegaId || 'null'}): ${errorSupabase(vinoErr)}`)
   if (vinoExist) {
     vinoId = vinoExist.id
   } else {
-    const { data: vinoNew } = await supabase
+    const { data: vinoNew, error: vinoInsErr } = await supabase
       .from('vino')
       .insert({ nombre: nombreCrudo, bodega_id: bodegaId || null })
       .select('id').single()
+    if (vinoInsErr) throw new Error(`insertando vino "${nombreCrudo}": ${errorSupabase(vinoInsErr)}`)
     vinoId = vinoNew?.id || null
   }
   if (!vinoId) throw new Error(`No se pudo crear el vino: "${nombreCrudo}"`)
 
+  // Vino_anada: scripts/lib/vinoAnada.js (también lo usa --decisiones-dedup "enlazar").
   return resolverOCrearAnada(supabase, vinoId, anada, formatoMl)
-}
-
-// Vino_anada de un vino ya resuelto (también lo usa --decisiones-dedup "enlazar").
-async function resolverOCrearAnada(supabase, vinoId, anada, formatoMl) {
-  const { data: vaExist } = await supabase
-    .from('vino_anada').select('id')
-    .eq('vino_id', vinoId)
-    .eq('formato_ml', formatoMl)
-    .eq('anada', anada ?? -1)  // centinela -1 = sin añada
-    .maybeSingle()
-  if (vaExist) return vaExist.id
-
-  const { data: vaNew } = await supabase
-    .from('vino_anada')
-    .insert({ vino_id: vinoId, anada: anada || null, formato_ml: formatoMl })
-    .select('id').single()
-  return vaNew?.id || null
 }
 
 // ── Informe de impacto ─────────────────────────────────────────────────────────
@@ -829,6 +817,37 @@ async function main() {
   // 10. PUBLICAR
   console.log('Publicando...')
 
+  // 10-pre. Resolver vino_anada de TODAS las líneas que van a oferta ANTES de
+  // escribir tarifa, linea_cruda u oferta. Si alguna falla se listan todas
+  // (código, nombre, añada, ml y error real de Supabase) y se aborta: solo
+  // quedan bodega/vino/vino_anada canónicos, que se reutilizan al relanzar, y
+  // no se crea una tarifa en borrador cuyo fichero_hash bloquee el reintento.
+  const codigosDedupPendiente  = new Set(dedupPendientes.map(d => d.codigo_articulo).filter(Boolean))
+  const entradasOferta = procesables.filter(({ obj }) => !codigosDedupPendiente.has(obj.codigo_articulo)).map(({ obj, v }) => {
+    let match2 = null
+    if (obj.codigo_articulo && mapCodigo.has(obj.codigo_articulo)) match2 = mapCodigo.get(obj.codigo_articulo)
+    else {
+      const c = claveDura(obj.nombre_crudo, obj.bodega_cruda, v.ml, v.anada)
+      if (mapClaveDura.has(c)) match2 = mapClaveDura.get(c)
+    }
+    return { obj, v, match: match2, esFavorito: Boolean(match2?.pcv?.favorito), confianza: match2 ? (obj.codigo_articulo && mapCodigo.has(obj.codigo_articulo) ? 1.0 : 0.85) : 0 }
+  })
+  console.log(`  Resolviendo vino_anada de ${entradasOferta.length} líneas...`)
+  const { resueltas: ofertaInputs, fallos: fallosVinoAnada } = await resolverLineasParaOferta(entradasOferta, ({ obj, v }) => {
+    const vinoIdForzado = vinoIdForzadoPorCodigo.get(obj.codigo_articulo)
+    return vinoIdForzado
+      ? resolverOCrearAnada(supabase, vinoIdForzado, v.anada, v.ml)  // --decisiones-dedup "enlazar"
+      : resolverOCrearVinoAnada(supabase, obj.nombre_crudo, obj.bodega_cruda, v.anada, v.ml)
+  })
+  if (fallosVinoAnada.length) {
+    console.error(`\n✗ ${fallosVinoAnada.length} línea(s) sin vino_anada. NO se ha creado la tarifa ni se ha escrito linea_cruda, oferta ni pcv.\n`)
+    for (const f of fallosVinoAnada) {
+      console.error(`  ✗ [${f.codigo_articulo || 'sin código'}] ${f.nombre} (${f.bodega || 'sin bodega'}) · añada ${f.anada ?? 'S/A'} · ${f.ml} ml — ${f.error}`)
+    }
+    console.error('\nLos bodega/vino/vino_anada ya resueltos se reutilizarán al relanzar.')
+    process.exit(1)
+  }
+
   // 10a. Crear tarifa en borrador.
   // fichero_origen refleja el PDF de origen cuando se conoce (--pdf o pdf_origen
   // dentro del JSON), si no, el propio JSON.
@@ -872,7 +891,6 @@ async function main() {
 
   // 10b. Insertar linea_cruda para todas las líneas (incluye pendientes mapeo)
   const todasLineas = validadas.filter(x => x.v.ok || x.v.pendienteMapeo)
-  const codigosDedupPendiente  = new Set(dedupPendientes.map(d => d.codigo_articulo).filter(Boolean))
   const codigosBodegaPendiente = new Set(dedupPendientes.filter(d => d.razon === 'bodega_no_reconocida').map(d => d.codigo_articulo).filter(Boolean))
   const lineaRows = todasLineas.map(({ obj, v }) => ({
     tarifa_id: nuevaTarifa.id,
@@ -888,43 +906,20 @@ async function main() {
   await supabase.from('linea_cruda').insert(lineaRows)
 
   // 10c. Crear nuevas ofertas para líneas procesables.
-  // ofertaInputs guarda el contexto (obj, v, vinoAnadaId) para el paso 10c-bis,
-  // donde resolvemos pcv y enlazamos oferta.referencia_origen_id.
-  const ofertaRows = []
-  const ofertaInputs = []
-  for (const { obj, v, match, esFavorito, confianza } of [
-    ...procesables.filter(({ obj }) => !codigosDedupPendiente.has(obj.codigo_articulo)).map(({ obj, v }) => {
-      let match2 = null
-      if (obj.codigo_articulo && mapCodigo.has(obj.codigo_articulo)) match2 = mapCodigo.get(obj.codigo_articulo)
-      else {
-        const c = claveDura(obj.nombre_crudo, obj.bodega_cruda, v.ml, v.anada)
-        if (mapClaveDura.has(c)) match2 = mapClaveDura.get(c)
-      }
-      return { obj, v, match: match2, esFavorito: Boolean(match2?.pcv?.favorito), confianza: match2 ? (obj.codigo_articulo && mapCodigo.has(obj.codigo_articulo) ? 1.0 : 0.85) : 0 }
-    })
-  ]) {
-    let vinoAnadaId = match?.vino_anada_id || null
-    if (!vinoAnadaId) {
-      // Alta: crear vino canónico
-      try {
-        const vinoIdForzado = vinoIdForzadoPorCodigo.get(obj.codigo_articulo)
-        vinoAnadaId = vinoIdForzado
-          ? await resolverOCrearAnada(supabase, vinoIdForzado, v.anada, v.ml)  // --decisiones-dedup "enlazar"
-          : await resolverOCrearVinoAnada(supabase, obj.nombre_crudo, obj.bodega_cruda, v.anada, v.ml)
-      } catch (e) {
-        console.error(`  ✗ No se pudo crear vino_anada para "${obj.nombre_crudo}": ${e.message}`)
-        continue
-      }
-    }
-    ofertaRows.push({
-      proveedor_id: proveedorId,
-      vino_anada_id: vinoAnadaId,
-      tarifa_id: nuevaTarifa.id,
-      codigo_articulo: obj.codigo_articulo || null,
-      coste: v.coste,
-      disponibilidad: obj.disponibilidad || null,
-    })
-    ofertaInputs.push({ obj, v, vinoAnadaId })
+  // ofertaInputs (paso 10-pre) guarda el contexto (obj, v, vinoAnadaId) para el
+  // paso 10c-bis, donde resolvemos pcv y enlazamos oferta.referencia_origen_id.
+  const ofertaRows = ofertaInputs.map(({ obj, v, vinoAnadaId }) => ({
+    proveedor_id: proveedorId,
+    vino_anada_id: vinoAnadaId,
+    tarifa_id: nuevaTarifa.id,
+    codigo_articulo: obj.codigo_articulo || null,
+    coste: v.coste,
+    disponibilidad: obj.disponibilidad || null,
+  }))
+  // Defensa: oferta.vino_anada_id es NOT NULL; 10-pre ya lo garantiza.
+  const sinVinoAnada = ofertaRows.filter(r => !r.vino_anada_id)
+  if (sinVinoAnada.length) {
+    throw new Error(`${sinVinoAnada.length} oferta(s) sin vino_anada_id: ${sinVinoAnada.map(r => r.codigo_articulo).join(', ')}`)
   }
 
   let ofertasCreadasConId = []
