@@ -335,12 +335,16 @@ html[data-carta-diseno-pdf] [class*="_recomendadorPrecio"] {
 }
 
 /* Barra fija de selección y hoja inferior (¿Qué pido?) */
-html[data-carta-diseno-pdf] button[class*="_selectionDock"] {
+html[data-carta-diseno-pdf] div[class*="_selectionDock"] {
   background: var(--cdp-hero-banda) !important;
   border-color: var(--cdp-ficha-borde) !important;
   color: var(--cdp-hero-texto) !important;
 }
 html[data-carta-diseno-pdf] [class*="_selectionDockCount"] { color: var(--cdp-hero-texto-suave) !important; }
+html[data-carta-diseno-pdf] button[class*="_selectionDockClear"] {
+  color: var(--cdp-hero-texto) !important;
+  border-color: var(--cdp-ficha-borde) !important;
+}
 html[data-carta-diseno-pdf] [class*="_selectionDockCount"] strong { color: var(--cdp-hero-texto) !important; font-family: var(--cdp-f-cuerpo); }
 html[data-carta-diseno-pdf] [class*="_selectionDockCta"] {
   background: var(--cdp-acento) !important;

@@ -30,6 +30,7 @@ import DuelCartaView from './DuelCartaView'
 import styles from './carta.module.css'
 import dynamic from 'next/dynamic'
 import GarantiaContraste from './GarantiaContraste'
+import { useCromoNavegador } from './cromoNavegador'
 
 // Rama opcional "diseño PDF" (ver CartaDisenoPdf.js). Solo se descarga y
 // monta si la API devuelve restaurante.diseno_pdf_digital === true (flag de
@@ -782,6 +783,8 @@ export default function CartaPublica() {
   const respuestaHojaRef = useRef(null)
   const dockSeleccionRef = useRef(null)
   const pedidoDesdeHojaRef = useRef(false)
+  // Aviso para lectores de pantalla al vaciar la selección (la barra desaparece).
+  const [avisoSeleccion, setAvisoSeleccion] = useState('')
   const [pasoQuiz, setPasoQuiz] = useState(1)
   const [respuestasQuiz, setRespuestasQuiz] = useState({})
   const [respuestaQuiz, setRespuestaQuiz] = useState('')
@@ -880,6 +883,9 @@ export default function CartaPublica() {
     setHojaSeleccionAbierta(false)
     requestAnimationFrame(() => dockSeleccionRef.current?.focus({ preventScroll: true }))
   }, [])
+  useEffect(() => {
+    if (platosSeleccionados.length > 0 && avisoSeleccion) setAvisoSeleccion('')
+  }, [platosSeleccionados.length, avisoSeleccion])
   useEffect(() => {
     if (hojaSeleccionAbierta && (platosSeleccionados.length === 0 || modoSommelier !== 'platos' || vista !== 'sommelier')) {
       setHojaSeleccionAbierta(false)
@@ -1279,6 +1285,13 @@ export default function CartaPublica() {
   const claseTipografia = restaurante?.tipografia === 'garamond' ? styles.fontGaramond : ''
   const disenoPdfActivo = restaurante?.diseno_pdf_digital === true && !disenoPdfFallo
   const cabeceraNuevaActiva = restaurante?.cabecera_nueva === true && !cabeceraNuevaFallo
+  // Safari/iPhone: theme-color, fondo de html/body y scroll del documento.
+  useCromoNavegador({
+    activo: Boolean(restaurante),
+    modo: vinoSeleccionado || mostrarComparador ? 'ficha' : 'carta',
+    colorPrimario,
+    colorFondo: restaurante?.color_fondo,
+  })
 
   function heroStyle() {
     const bannerUrl = restaurante?.banner_url || DEFAULT_RESTAURANT_BANNER
@@ -1616,9 +1629,9 @@ export default function CartaPublica() {
   const coloresVino = ['#C0392B', '#2471A3', '#1E8449', '#D35400']
 
   return (
-    <div style={{ minHeight: '100vh', background: '#fafafa', fontFamily: 'system-ui, sans-serif' }}>
+    <div style={{ minHeight: '100svh', background: '#fafafa', fontFamily: 'system-ui, sans-serif' }}>
       {disenoPdfActivo && <TemaDisenoPdf restaurante={restaurante} onFallo={marcarFalloDisenoPdf} />}
-      <div style={{ background: colorPrimario, padding: '20px 24px', display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
+      <div style={{ background: colorPrimario, padding: 'calc(20px + env(safe-area-inset-top)) max(24px, env(safe-area-inset-right)) 20px max(24px, env(safe-area-inset-left))', display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
         <div style={{ display: 'flex', alignItems: 'center', gap: 16 }}>
           <button type="button" aria-label="Volver a la carta" onClick={() => setMostrarComparador(false)} style={{ background: 'none', border: 'none', fontSize: 22, cursor: 'pointer', color: '#fff', padding: '0 8px', minWidth: 44, minHeight: 44, display: 'inline-flex', alignItems: 'center' }}>←</button>
           <span style={{ fontSize: 12, color: 'rgba(255,255,255,0.6)', letterSpacing: '0.1em', textTransform: 'uppercase' }}>{i.comparar}</span>
@@ -1788,9 +1801,9 @@ export default function CartaPublica() {
       platosSeleccionados,
     })
     return (
-    <div style={{ minHeight: '100vh', background: '#fafafa', fontFamily: 'system-ui, sans-serif' }}>
+    <div style={{ minHeight: '100svh', background: '#fafafa', fontFamily: 'system-ui, sans-serif' }}>
       {disenoPdfActivo && <TemaDisenoPdf restaurante={restaurante} onFallo={marcarFalloDisenoPdf} />}
-      <div style={{ background: colorPrimario, padding: '20px 24px', display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
+      <div style={{ background: colorPrimario, padding: 'calc(20px + env(safe-area-inset-top)) max(24px, env(safe-area-inset-right)) 20px max(24px, env(safe-area-inset-left))', display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
         <div style={{ display: 'flex', alignItems: 'center', gap: 16 }}>
           <button type="button" onClick={cerrarFichaVino} style={{ background: 'none', border: 'none', fontSize: 22, cursor: 'pointer', color: '#fff', padding: '0 8px', minWidth: 44, minHeight: 44, display: 'inline-flex', alignItems: 'center', gap: 8 }}>←<span style={{ fontSize: 13, fontWeight: 600, letterSpacing: '0.04em', opacity: 0.75 }}>Volver</span></button>
           <span style={{ fontSize: 12, color: 'rgba(255,255,255,0.6)', letterSpacing: '0.1em', textTransform: 'uppercase' }}>{i.fichaVino}</span>
@@ -2271,6 +2284,17 @@ export default function CartaPublica() {
 
   const mostrarDockSeleccionPlatos = modoSommelier === 'platos' && platosSeleccionados.length > 0 && !hojaSeleccionAbierta
   const textoPlatosDock = n => idioma === 'en' ? (n === 1 ? 'dish' : 'dishes') : (n === 1 ? 'plato' : 'platos')
+  // Vaciar selección (× de la barra y «Nueva consulta»): borra platos y
+  // recomendación y cierra la hoja. Nada se inserta ni se quita por encima de
+  // la lista, así que la lista no se mueve (#80).
+  function vaciarSeleccionSommelier() {
+    setPlatosSeleccionados([])
+    setRespuesta('')
+    setHistorialSommelier([])
+    setConsultaLibre('')
+    setHojaSeleccionAbierta(false)
+    setAvisoSeleccion(idioma === 'en' ? 'Selection cleared' : 'Selección vaciada')
+  }
 
   if (vista === 'sommelier' && restaurante?.modo_borrador) return (
     <div className={`${styles.shell} ${claseTipografia}`}>
@@ -2285,7 +2309,7 @@ export default function CartaPublica() {
   )
 
   if (vista === 'sommelier') return (
-    <div className={mostrarDockSeleccionPlatos ? `${styles.shell} ${claseTipografia} ${styles.shellWithSelectionDock}` : `${styles.shell} ${claseTipografia}`}>
+    <div className={modoSommelier === 'platos' ? `${styles.shell} ${claseTipografia} ${styles.shellWithSelectionDock}` : `${styles.shell} ${claseTipografia}`}>
       {disenoPdfActivo && <TemaDisenoPdf restaurante={restaurante} onFallo={marcarFalloDisenoPdf} />}
       {restaurante?.modo_prueba && (
         <PreviewModeBanner
@@ -2703,8 +2727,10 @@ export default function CartaPublica() {
                 <p className={styles.aiResultNotice}>{i.avisoIaResultado}</p>
 
                 <div className={styles.answerActions}>
-                  <button type="button" onClick={() => setVista('carta')}>{i.carta}</button>
-                  <button type="button" onClick={() => { setRespuesta(''); setPlatosSeleccionados([]); setHistorialSommelier([]); setConsultaLibre('') }}>
+                  {/* Carta: cierra la hoja y conserva selección y recomendación
+                      (la barra vuelve al regresar a ¿Qué pido?). */}
+                  <button type="button" onClick={() => { setHojaSeleccionAbierta(false); setVista('carta') }}>{i.carta}</button>
+                  <button type="button" onClick={vaciarSeleccionSommelier}>
                     {i.nuevaConsulta}
                   </button>
                 </div>
@@ -2774,24 +2800,36 @@ export default function CartaPublica() {
           )
         })}
         {mostrarDockSeleccionPlatos && (
-          <button
-            ref={dockSeleccionRef}
-            type="button"
-            className={styles.selectionDock}
-            aria-haspopup="dialog"
-            aria-expanded={false}
-            onClick={() => setHojaSeleccionAbierta(true)}
-          >
-            <span className={styles.selectionDockCount}>
-              <strong>{platosSeleccionados.length}</strong> {textoPlatosDock(platosSeleccionados.length)}
-            </span>
-            <span className={styles.selectionDockCta}>
-              {respuesta
-                ? (idioma === 'en' ? 'See recommendation' : 'Ver recomendación')
-                : i.pedirRecomendacion} →
-            </span>
-          </button>
+          <div className={styles.selectionDock}>
+            <button
+              type="button"
+              className={styles.selectionDockClear}
+              aria-label={idioma === 'en' ? 'Clear selection' : 'Vaciar selección'}
+              title={idioma === 'en' ? 'Clear selection' : 'Vaciar selección'}
+              onClick={vaciarSeleccionSommelier}
+            >
+              ×
+            </button>
+            <button
+              ref={dockSeleccionRef}
+              type="button"
+              className={styles.selectionDockMain}
+              aria-haspopup="dialog"
+              aria-expanded={false}
+              onClick={() => setHojaSeleccionAbierta(true)}
+            >
+              <span className={styles.selectionDockCount}>
+                <strong>{platosSeleccionados.length}</strong> {textoPlatosDock(platosSeleccionados.length)}
+              </span>
+              <span className={styles.selectionDockCta}>
+                {respuesta
+                  ? (idioma === 'en' ? 'See recommendation' : 'Ver recomendación')
+                  : i.pedirRecomendacion} →
+              </span>
+            </button>
+          </div>
         )}
+        <p className={styles.srOnly} role="status" aria-live="polite">{avisoSeleccion}</p>
       </main>
 
       <BottomNav
