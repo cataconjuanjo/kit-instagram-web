@@ -49,6 +49,7 @@ const path   = require('path')
 const crypto = require('crypto')
 const { fetchPaginado } = require('./lib/paginadoSupabase')
 const { resolverPcv } = require('./lib/upsertPcv')
+const { cargarDecisiones, aplicarDecisionesDedup } = require('./lib/decisionesDedup')
 
 try { process.loadEnvFile(path.join(__dirname, '..', '.env.local')) } catch {}
 
@@ -207,7 +208,11 @@ async function resolverOCrearVinoAnada(supabase, nombreCrudo, bodegaCruda, anada
   }
   if (!vinoId) throw new Error(`No se pudo crear el vino: "${nombreCrudo}"`)
 
-  // Vino_anada
+  return resolverOCrearAnada(supabase, vinoId, anada, formatoMl)
+}
+
+// Vino_anada de un vino ya resuelto (también lo usa --decisiones-dedup "enlazar").
+async function resolverOCrearAnada(supabase, vinoId, anada, formatoMl) {
   const { data: vaExist } = await supabase
     .from('vino_anada').select('id')
     .eq('vino_id', vinoId)
@@ -225,7 +230,7 @@ async function resolverOCrearVinoAnada(supabase, nombreCrudo, bodegaCruda, anada
 
 // ── Informe de impacto ─────────────────────────────────────────────────────────
 
-function imprimirInforme({ proveedor, periodo, modo, altas, dedupPendientes, bajas, cambios, pendientes, cartaImpacto, previsionPcv, bodegasNoReconocidas }) {
+function imprimirInforme({ proveedor, periodo, modo, altas, dedupPendientes, bajas, cambios, pendientes, cartaImpacto, previsionPcv, bodegasNoReconocidas, decisionesDedup }) {
   const LINE = sep('═')
   const fav = item => item.esFavorito ? '  ★ FAVORITO ' : '  • '
 
@@ -257,6 +262,21 @@ function imprimirInforme({ proveedor, periodo, modo, altas, dedupPendientes, baj
     for (const a of dedupSimilitud) {
       console.log(`  • ${a.nombre_crudo} (${a.bodega_cruda || 'sin bodega'}) — similar a: ${a.similares.join(', ')}`)
     }
+  }
+
+  // DECISIONES DEDUP (--decisiones-dedup)
+  if (decisionesDedup) {
+    const totalLineas = decisionesDedup.filas.reduce((s, f) => s + f.lineas, 0)
+    console.log(`\nDECISIONES DEDUP — ${decisionesDedup.filas.length} decisión${decisionesDedup.filas.length !== 1 ? 'es' : ''} · ${totalLineas} línea${totalLineas !== 1 ? 's' : ''} afectada${totalLineas !== 1 ? 's' : ''}`)
+    console.log(sep())
+    for (const f of decisionesDedup.filas) {
+      const destino = f.accion === 'enlazar'
+        ? (f.vino_id ? `vino ${f.vino_id} "${f.vino_nombre}"${f.criterio === 'contiene' ? ' [por "contiene"]' : ''}` : `"${f.vino_existente}" (sin resolver)`)
+        : 'vino nuevo'
+      const aviso = f.lineas === 0 ? '  ⚠ no coincide con ninguna alta pendiente de dedup' : ''
+      console.log(`  • ${f.nombre_crudo} · ${f.bodega_cruda || 'sin bodega'} · ${f.accion} · ${destino} · ${f.lineas} línea${f.lineas !== 1 ? 's' : ''}${aviso}`)
+    }
+    console.log(`  Pendientes de dedup sin decisión: ${decisionesDedup.sinDecision}`)
   }
 
   // BAJAS
@@ -383,10 +403,26 @@ async function main() {
   const periodoArg  = getArg('--periodo') || new Date().toISOString().slice(0, 10)
   const apply       = hasFlag('--apply')
   const modo        = apply ? 'PUBLICADO' : 'DRY-RUN'
+  const decisionesPath = getArg('--decisiones-dedup')  // opcional: decisiones manuales sobre altas pendientes de dedup
 
   if (!proveedorId || !fichero) {
-    console.error('Uso: node scripts/importar-tarifa.js --proveedor <uuid> --fichero <ruta.json> [--pdf <ruta.pdf>] [--periodo YYYY-MM-DD] [--apply]')
+    console.error('Uso: node scripts/importar-tarifa.js --proveedor <uuid> --fichero <ruta.json> [--pdf <ruta.pdf>] [--periodo YYYY-MM-DD] [--decisiones-dedup <ruta.json>] [--apply]')
     process.exit(1)
+  }
+
+  let decisionesDedup = null
+  if (decisionesPath) {
+    if (!fs.existsSync(decisionesPath)) {
+      console.error(`Fichero de decisiones dedup no encontrado: ${decisionesPath}`)
+      process.exit(1)
+    }
+    try {
+      decisionesDedup = cargarDecisiones(JSON.parse(fs.readFileSync(decisionesPath, 'utf8')), normalizar)
+    } catch (e) {
+      console.error(`Error en ${decisionesPath}: ${e.message}`)
+      for (const d of (e.detalles || [])) console.error(`  · ${d}`)
+      process.exit(1)
+    }
   }
 
   if (!fs.existsSync(fichero)) {
@@ -628,6 +664,7 @@ async function main() {
   //   - Si la bodega se resuelve pero hay similitud ≥ umbral: pendiente_revision
   const UMBRAL_DEDUP = 0.45  // pendiente calibración con tabla real — ver scripts/_calibrar-dedup-umbral.js
   const dedupPendientes = []
+  let bodegaIdPorNorm = {}
   if (altas.length) {
     const bodegas = await fetchPaginado(
       'bodega (dedup 7b)',
@@ -636,7 +673,7 @@ async function main() {
         .order('id')
         .range(desde, desde + limite - 1),
     )
-    const bodegaIdPorNorm = Object.fromEntries((bodegas || []).map(b => [normalizar(b.nombre), b.id]))
+    bodegaIdPorNorm = Object.fromEntries((bodegas || []).map(b => [normalizar(b.nombre), b.id]))
     for (let i = altas.length - 1; i >= 0; i--) {
       const a = altas[i]
       const bodegaNorm = normalizar(a.bodega_cruda || '')
@@ -663,6 +700,43 @@ async function main() {
           altas.splice(i, 1)
         }
       }
+    }
+  }
+
+  // 7c. Decisiones manuales de dedup (--decisiones-dedup). Las líneas con
+  //     decisión salen de dedupPendientes y vuelven a altas; "enlazar" guarda
+  //     el vino_id destino por codigo_articulo para el paso 10c. Las líneas sin
+  //     decisión siguen como hasta ahora. Se resuelve también en dry-run.
+  let decisionesResumen = null
+  const vinoIdForzadoPorCodigo = new Map()
+  if (decisionesDedup) {
+    const r = await aplicarDecisionesDedup({
+      dedupPendientes,
+      decisiones: decisionesDedup,
+      bodegaIdPorNorm,
+      normalizar,
+      cargarVinosBodega: bodegaId => fetchPaginado(
+        `vino (bodega_id=${bodegaId}, decisiones dedup)`,
+        (desde, limite) => supabase
+          .from('vino').select('id, nombre').eq('bodega_id', bodegaId)
+          .order('id')
+          .range(desde, desde + limite - 1),
+      ),
+    })
+    if (r.errores.length) {
+      console.error(`\n${r.errores.length} decisión(es) "enlazar" sin un único vino destino:\n`)
+      for (const e of r.errores) console.error(`  ✗ ${e}`)
+      console.error('\nCorrige vino_existente en el fichero de decisiones. No se ha escrito nada.')
+      process.exit(1)
+    }
+    dedupPendientes.splice(0, dedupPendientes.length, ...r.restantes)
+    for (const { razon, similares, decisionDedup, ...alta } of r.liberadas) {
+      altas.push(alta)
+      if (decisionDedup.accion === 'enlazar') vinoIdForzadoPorCodigo.set(alta.codigo_articulo, decisionDedup.vinoId)
+    }
+    decisionesResumen = {
+      filas: r.resumen,
+      sinDecision: r.restantes.filter(d => d.razon === 'similitud').length,
     }
   }
 
@@ -745,7 +819,7 @@ async function main() {
 
   // 9. Imprimir informe
   const pendientes = pendientesMapeo.map(({ obj, v }) => ({ linea: v.linea, nombre_crudo: obj.nombre_crudo, zona_cruda: obj.zona_cruda }))
-  imprimirInforme({ proveedor: prov, periodo: periodoArg, modo, altas, dedupPendientes, bajas, cambios, pendientes, cartaImpacto, previsionPcv, bodegasNoReconocidas })
+  imprimirInforme({ proveedor: prov, periodo: periodoArg, modo, altas, dedupPendientes, bajas, cambios, pendientes, cartaImpacto, previsionPcv, bodegasNoReconocidas, decisionesDedup: decisionesResumen })
 
   if (!apply) {
     console.log('→ Dry-run. Ejecuta con --apply para publicar.\n')
@@ -833,7 +907,10 @@ async function main() {
     if (!vinoAnadaId) {
       // Alta: crear vino canónico
       try {
-        vinoAnadaId = await resolverOCrearVinoAnada(supabase, obj.nombre_crudo, obj.bodega_cruda, v.anada, v.ml)
+        const vinoIdForzado = vinoIdForzadoPorCodigo.get(obj.codigo_articulo)
+        vinoAnadaId = vinoIdForzado
+          ? await resolverOCrearAnada(supabase, vinoIdForzado, v.anada, v.ml)  // --decisiones-dedup "enlazar"
+          : await resolverOCrearVinoAnada(supabase, obj.nombre_crudo, obj.bodega_cruda, v.anada, v.ml)
       } catch (e) {
         console.error(`  ✗ No se pudo crear vino_anada para "${obj.nombre_crudo}": ${e.message}`)
         continue
