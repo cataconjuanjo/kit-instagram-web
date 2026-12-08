@@ -1877,8 +1877,40 @@
   border-radius: 12px;
   background: #171416;
   color: #fffaf3;
-  padding: 8px 8px 8px 14px;
+  padding: 6px 8px 6px 6px;
   box-shadow: 0 14px 38px rgba(23, 20, 22, 0.28);
+}
+
+/* × Vaciar selección (44×44) */
+.selectionDockClear {
+  flex: 0 0 auto;
+  width: 44px;
+  height: 44px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border: 1px solid rgba(255, 250, 243, 0.28);
+  border-radius: 10px;
+  background: transparent;
+  color: #fffaf3;
+  font-size: 24px;
+  line-height: 1;
+  cursor: pointer;
+}
+
+/* Resto de la barra: abre la hoja de selección */
+.selectionDockMain {
+  flex: 1 1 auto;
+  min-width: 0;
+  min-height: 44px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  border: 0;
+  background: none;
+  color: inherit;
+  padding: 0 0 0 4px;
   font: inherit;
   text-align: left;
   cursor: pointer;
@@ -1913,7 +1945,8 @@
   white-space: nowrap;
 }
 
-.selectionDock:focus-visible,
+.selectionDockClear:focus-visible,
+.selectionDockMain:focus-visible,
 .selectionSheetClose:focus-visible,
 .selectionSheet:focus-visible {
   outline: 2px solid var(--color-acento, #c9a96e);
@@ -3192,4 +3225,17 @@
     padding-left: env(safe-area-inset-left);
     padding-right: env(safe-area-inset-right);
   }
+}
+
+/* Texto solo para lectores de pantalla (avisos aria-live) */
+.srOnly {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: -1px;
+  padding: 0;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
+  border: 0;
 }
