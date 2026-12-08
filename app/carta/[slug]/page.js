@@ -30,6 +30,7 @@ import DuelCartaView from './DuelCartaView'
 import styles from './carta.module.css'
 import dynamic from 'next/dynamic'
 import GarantiaContraste from './GarantiaContraste'
+import { useCromoNavegador } from './cromoNavegador'
 
 // Rama opcional "diseño PDF" (ver CartaDisenoPdf.js). Solo se descarga y
 // monta si la API devuelve restaurante.diseno_pdf_digital === true (flag de
@@ -1279,6 +1280,13 @@ export default function CartaPublica() {
   const claseTipografia = restaurante?.tipografia === 'garamond' ? styles.fontGaramond : ''
   const disenoPdfActivo = restaurante?.diseno_pdf_digital === true && !disenoPdfFallo
   const cabeceraNuevaActiva = restaurante?.cabecera_nueva === true && !cabeceraNuevaFallo
+  // Safari/iPhone: theme-color, fondo de html/body y scroll del documento.
+  useCromoNavegador({
+    activo: Boolean(restaurante),
+    modo: vinoSeleccionado || mostrarComparador ? 'ficha' : 'carta',
+    colorPrimario,
+    colorFondo: restaurante?.color_fondo,
+  })
 
   function heroStyle() {
     const bannerUrl = restaurante?.banner_url || DEFAULT_RESTAURANT_BANNER
@@ -1616,9 +1624,9 @@ export default function CartaPublica() {
   const coloresVino = ['#C0392B', '#2471A3', '#1E8449', '#D35400']
 
   return (
-    <div style={{ minHeight: '100vh', background: '#fafafa', fontFamily: 'system-ui, sans-serif' }}>
+    <div style={{ minHeight: '100svh', background: '#fafafa', fontFamily: 'system-ui, sans-serif' }}>
       {disenoPdfActivo && <TemaDisenoPdf restaurante={restaurante} onFallo={marcarFalloDisenoPdf} />}
-      <div style={{ background: colorPrimario, padding: '20px 24px', display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
+      <div style={{ background: colorPrimario, padding: 'calc(20px + env(safe-area-inset-top)) max(24px, env(safe-area-inset-right)) 20px max(24px, env(safe-area-inset-left))', display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
         <div style={{ display: 'flex', alignItems: 'center', gap: 16 }}>
           <button type="button" aria-label="Volver a la carta" onClick={() => setMostrarComparador(false)} style={{ background: 'none', border: 'none', fontSize: 22, cursor: 'pointer', color: '#fff', padding: '0 8px', minWidth: 44, minHeight: 44, display: 'inline-flex', alignItems: 'center' }}>←</button>
           <span style={{ fontSize: 12, color: 'rgba(255,255,255,0.6)', letterSpacing: '0.1em', textTransform: 'uppercase' }}>{i.comparar}</span>
@@ -1788,9 +1796,9 @@ export default function CartaPublica() {
       platosSeleccionados,
     })
     return (
-    <div style={{ minHeight: '100vh', background: '#fafafa', fontFamily: 'system-ui, sans-serif' }}>
+    <div style={{ minHeight: '100svh', background: '#fafafa', fontFamily: 'system-ui, sans-serif' }}>
       {disenoPdfActivo && <TemaDisenoPdf restaurante={restaurante} onFallo={marcarFalloDisenoPdf} />}
-      <div style={{ background: colorPrimario, padding: '20px 24px', display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
+      <div style={{ background: colorPrimario, padding: 'calc(20px + env(safe-area-inset-top)) max(24px, env(safe-area-inset-right)) 20px max(24px, env(safe-area-inset-left))', display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
         <div style={{ display: 'flex', alignItems: 'center', gap: 16 }}>
           <button type="button" onClick={cerrarFichaVino} style={{ background: 'none', border: 'none', fontSize: 22, cursor: 'pointer', color: '#fff', padding: '0 8px', minWidth: 44, minHeight: 44, display: 'inline-flex', alignItems: 'center', gap: 8 }}>←<span style={{ fontSize: 13, fontWeight: 600, letterSpacing: '0.04em', opacity: 0.75 }}>Volver</span></button>
           <span style={{ fontSize: 12, color: 'rgba(255,255,255,0.6)', letterSpacing: '0.1em', textTransform: 'uppercase' }}>{i.fichaVino}</span>

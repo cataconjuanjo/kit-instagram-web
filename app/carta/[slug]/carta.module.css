@@ -1,7 +1,11 @@
 .shell {
   min-height: 100vh;
+  min-height: 100svh;
   background: var(--color-fondo, #fffaf0);
   color: #171416;
+  /* iPhone en modo app con barra translúcida: nada bajo la isla dinámica
+     (la franja de cromoNavegador.js pinta esa zona). En Safari normal = 0. */
+  padding-top: env(safe-area-inset-top, 0px);
   padding-bottom: calc(88px + env(safe-area-inset-bottom));
   font-family: var(--font-geist-sans), system-ui, sans-serif;
 }
@@ -446,7 +450,7 @@
 
 .searchPanel {
   position: sticky;
-  top: 0;
+  top: env(safe-area-inset-top, 0px);
   z-index: 20;
   background: rgba(244, 241, 235, 0.94);
   padding: 12px 0;
@@ -1573,7 +1577,7 @@
 
 .dishSearchPanel {
   position: sticky;
-  top: 0;
+  top: env(safe-area-inset-top, 0px);
   z-index: 18;
   background: rgba(244, 241, 235, 0.94);
   padding: 10px 0 12px;
@@ -2669,6 +2673,7 @@
 
 .stateScreen {
   min-height: 100vh;
+  min-height: 100svh;
   display: grid;
   place-items: center;
   padding: 24px;
@@ -3173,5 +3178,18 @@
   .secondaryPrice {
     color: #5f5a54;
     font-size: 7.5pt;
+  }
+}
+
+/* iPhone en horizontal (viewport-fit=cover): la cabecera no queda bajo el
+   recorte lateral de la isla/notch. Solo móviles apaisados. */
+@media screen and (orientation: landscape) and (max-height: 500px) {
+  .hero {
+    padding-left: max(18px, env(safe-area-inset-left));
+    padding-right: max(18px, env(safe-area-inset-right));
+  }
+  .bottomNav {
+    padding-left: env(safe-area-inset-left);
+    padding-right: env(safe-area-inset-right);
   }
 }
