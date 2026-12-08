@@ -334,6 +334,23 @@ html[data-carta-diseno-pdf] [class*="_recomendadorPrecio"] {
   font-variant-numeric: tabular-nums;
 }
 
+/* Barra fija de selección y hoja inferior (¿Qué pido?) */
+html[data-carta-diseno-pdf] button[class*="_selectionDock"] {
+  background: var(--cdp-hero-banda) !important;
+  border-color: var(--cdp-ficha-borde) !important;
+  color: var(--cdp-hero-texto) !important;
+}
+html[data-carta-diseno-pdf] [class*="_selectionDockCount"] { color: var(--cdp-hero-texto-suave) !important; }
+html[data-carta-diseno-pdf] [class*="_selectionDockCount"] strong { color: var(--cdp-hero-texto) !important; font-family: var(--cdp-f-cuerpo); }
+html[data-carta-diseno-pdf] [class*="_selectionDockCta"] {
+  background: var(--cdp-acento) !important;
+  color: var(--cdp-texto-acento) !important;
+}
+html[data-carta-diseno-pdf] div[role="dialog"][class*="_selectionSheet"] { background: var(--cdp-hero-banda) !important; }
+html[data-carta-diseno-pdf] div[role="dialog"] section[class*="_selectedPanel"] { box-shadow: none !important; }
+html[data-carta-diseno-pdf] [class*="_selectionSheetHandle"] { background: var(--cdp-hero-texto-suave) !important; }
+html[data-carta-diseno-pdf] [class*="_selectionSheetClose"] { color: var(--cdp-hero-texto) !important; }
+
 /* Comparar dos vinos (DuelCartaView) */
 html[data-carta-diseno-pdf] section[class*="_duelWrap"] { background: var(--cdp-hero-banda) !important; }
 html[data-carta-diseno-pdf] section[class*="_duelWrap"]::before { display: none !important; }
