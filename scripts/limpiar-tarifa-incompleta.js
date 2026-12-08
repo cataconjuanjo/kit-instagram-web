@@ -6,6 +6,8 @@
  * Uso:
  *   node scripts/limpiar-tarifa-incompleta.js --tarifa <uuid>            (dry-run: solo lista)
  *   node scripts/limpiar-tarifa-incompleta.js --tarifa <uuid> --apply    (borra)
+ *   ... --forzar-publicada   admite una tarifa 'publicada' si es la única del
+ *                            proveedor y todos sus pcv se pueden borrar.
  *
  * Borra, en este orden: linea_cruda y oferta de la tarifa, los pcv que creó
  * esa carga y nadie más usa, y la fila tarifa. NUNCA toca vino, vino_anada
@@ -52,9 +54,10 @@ async function main() {
   const getArg = flag => { const i = args.indexOf(flag); return i >= 0 ? args[i + 1] : null }
   const tarifaId = getArg('--tarifa')
   const apply = args.includes('--apply')
+  const forzarPublicada = args.includes('--forzar-publicada')
 
   if (!tarifaId) {
-    console.error('Uso: node scripts/limpiar-tarifa-incompleta.js --tarifa <uuid> [--apply]')
+    console.error('Uso: node scripts/limpiar-tarifa-incompleta.js --tarifa <uuid> [--forzar-publicada] [--apply]')
     process.exit(1)
   }
 
@@ -63,8 +66,12 @@ async function main() {
   if (!url || !svcKey) throw new Error('Faltan NEXT_PUBLIC_SUPABASE_URL o SUPABASE_SERVICE_ROLE_KEY')
   const supabase = createClient(url, svcKey, { auth: { autoRefreshToken: false, persistSession: false } })
 
-  const plan = await planificarLimpieza(supabase, tarifaId)
+  if (forzarPublicada) console.log(`Modo --forzar-publicada: se admite una tarifa 'publicada' si es la única del proveedor.`)
+  const plan = await planificarLimpieza(supabase, tarifaId, { forzarPublicada })
   if (plan.tarifa) imprimirPlan(plan)
+  if (plan.tarifa && String(plan.tarifa.fichero_origen || '').startsWith('tarifas-pdf/')) {
+    console.log(`Nota: el objeto de storage ${plan.tarifa.fichero_origen} NO se borra (queda huérfano; la recarga sube uno nuevo con otro id).`)
+  }
 
   if (plan.bloqueos.length) {
     console.error(`\n✗ Limpieza BLOQUEADA:`)

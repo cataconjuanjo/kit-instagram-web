@@ -49,7 +49,8 @@ const path   = require('path')
 const crypto = require('crypto')
 const { fetchPaginado } = require('./lib/paginadoSupabase')
 const { resolverPcv } = require('./lib/upsertPcv')
-const { cargarDecisiones, aplicarDecisionesDedup } = require('./lib/decisionesDedup')
+const { cargarDecisiones, aplicarDecisionesDedup, claveDecision } = require('./lib/decisionesDedup')
+const { clasificarAltaDedup } = require('./lib/dedupAltas')
 const { resolverOCrearAnada, resolverLineasParaOferta, errorSupabase } = require('./lib/vinoAnada')
 
 try { process.loadEnvFile(path.join(__dirname, '..', '.env.local')) } catch {}
@@ -228,21 +229,23 @@ function imprimirInforme({ proveedor, periodo, modo, altas, dedupPendientes, baj
   console.log(LINE)
 
   // ALTAS
-  console.log(`\nALTAS — ${altas.length} referencia${altas.length !== 1 ? 's' : ''} nueva${altas.length !== 1 ? 's' : ''}`)
+  const altasReutilizan = altas.filter(a => a.vinoExistente).length
+  console.log(`\nALTAS — ${altas.length} referencia${altas.length !== 1 ? 's' : ''} nueva${altas.length !== 1 ? 's' : ''} (${altasReutilizan} reutiliza${altasReutilizan !== 1 ? 'n' : ''} un vino canónico existente)`)
   console.log(sep())
   if (altas.length === 0) {
     console.log('  (ninguna)')
   } else {
     for (const a of altas) {
       const anada = a.anada ? ` ${a.anada}` : ''
-      console.log(`${fav(a)}${a.nombre_crudo} (${a.bodega_cruda || 'sin bodega'}${anada}) — ${a.formato_crudo}  ${eur(a.coste)}`)
+      const reutiliza = a.vinoExistente ? `  → reutiliza vino ${a.vinoExistente.id}` : ''
+      console.log(`${fav(a)}${a.nombre_crudo} (${a.bodega_cruda || 'sin bodega'}${anada}) — ${a.formato_crudo}  ${eur(a.coste)}${reutiliza}`)
     }
   }
 
   // ALTAS PENDIENTES DEDUP
   const dedupSimilitud = dedupPendientes.filter(d => d.razon === 'similitud')
   const dedupBodega    = dedupPendientes.filter(d => d.razon === 'bodega_no_reconocida')
-  console.log(`\nALTAS PENDIENTES DEDUP — ${dedupSimilitud.length} (similitud ≥0,65 con vino existente — revisar antes de publicar)`)
+  console.log(`\nALTAS PENDIENTES DEDUP — ${dedupSimilitud.length} (similares a un vino existente sin coincidencia exacta única de nombre — revisar antes de publicar)`)
   console.log(sep())
   if (dedupSimilitud.length === 0) {
     console.log('  (ninguna)')
@@ -374,7 +377,7 @@ function imprimirInforme({ proveedor, periodo, modo, altas, dedupPendientes, baj
   const nbSubidas  = cambios.filter(c => c.tipo === 'precio' && c.delta > 0).length
   const nbBajadas  = cambios.filter(c => c.tipo === 'precio' && c.delta < 0).length
   console.log(`\n${LINE}`)
-  console.log(`RESUMEN: ${altas.length} altas · ${dedupSimilitud.length} dedup pendiente · ${bajas.length} bajas (${nbFavBajas} favoritos) · ${nbSubidas} subidas · ${nbBajadas} bajadas · ${anadaCambios.length} cambios de añada · ${totalPendientesMapeo} pendientes mapeo`)
+  console.log(`RESUMEN: ${altas.length} altas (${altasReutilizan} reutilizan vino) · ${dedupSimilitud.length} dedup pendiente · ${bajas.length} bajas (${nbFavBajas} favoritos) · ${nbSubidas} subidas · ${nbBajadas} bajadas · ${anadaCambios.length} cambios de añada · ${totalPendientesMapeo} pendientes mapeo`)
   console.log(`${LINE}\n`)
 }
 
@@ -649,7 +652,9 @@ async function main() {
   // 7b. Dedup check para altas:
   //   - Si la bodega no se resuelve: pendiente_mapeo (igual que zona no reconocida,
   //     no se crea ni vino ni oferta hasta resolución manual)
-  //   - Si la bodega se resuelve pero hay similitud ≥ umbral: pendiente_revision
+  //   - Si la bodega se resuelve y hay un único vino con el mismo nombre_norm:
+  //     alta normal que reutiliza ese vino (no es dedup)
+  //   - Si la bodega se resuelve, sin exacto, pero hay similitud ≥ umbral: pendiente_revision
   const UMBRAL_DEDUP = 0.45  // pendiente calibración con tabla real — ver scripts/_calibrar-dedup-umbral.js
   const dedupPendientes = []
   let bodegaIdPorNorm = {}
@@ -678,14 +683,25 @@ async function main() {
         const vinosBodega = await fetchPaginado(
           `vino (bodega_id=${bodegaId})`,
           (desde, limite) => supabase
-            .from('vino').select('id, nombre').eq('bodega_id', bodegaId)
+            .from('vino').select('id, nombre, nombre_norm').eq('bodega_id', bodegaId)
             .order('id')
             .range(desde, desde + limite - 1),
         )
-        const similares = (vinosBodega || []).filter(v => simJaccard(v.nombre, a.nombre_crudo) >= UMBRAL_DEDUP)
-        if (similares.length) {
-          dedupPendientes.push({ ...a, razon: 'similitud', similares: similares.map(s => s.nombre) })
+        // Coincidencia exacta única (nombre_norm) → alta que reutiliza el vino;
+        // solo los similares sin exacto van a dedup. Ver scripts/lib/dedupAltas.js.
+        const clas = clasificarAltaDedup({
+          alta: a,
+          vinosBodega,
+          umbral: UMBRAL_DEDUP,
+          simJaccard,
+          normalizar,
+          tieneDecision: Boolean(decisionesDedup && decisionesDedup.has(claveDecision(normalizar, a.nombre_crudo, a.bodega_cruda))),
+        })
+        if (clas.tipo === 'dedup') {
+          dedupPendientes.push({ ...a, razon: 'similitud', similares: clas.similares })
           altas.splice(i, 1)
+        } else if (clas.vinoExistente) {
+          a.vinoExistente = clas.vinoExistente
         }
       }
     }

@@ -18,6 +18,10 @@
  *
  * Bloqueos (se niega a borrar):
  *   - tarifa inexistente, con estado distinto de 'borrador', o con publicada_at.
+ *     Con { forzarPublicada: true } admite también 'publicada', pero SOLO si
+ *     es la única tarifa del proveedor y TODOS sus pcv se pueden borrar
+ *     (creados después de la tarifa, no favoritos, sin uso en vinos,
+ *     carta_simulacion ni otras ofertas).
  *   - alguna oferta de la tarifa referenciada desde una carta (vinos.oferta_id).
  *   - alguna oferta de la tarifa referenciada desde linea_cruda de OTRA tarifa.
  *
@@ -54,7 +58,7 @@ function contarPor(filas, campo) {
   return m
 }
 
-async function planificarLimpieza(supabase, tarifaId) {
+async function planificarLimpieza(supabase, tarifaId, { forzarPublicada = false } = {}) {
   const { data: tarifa, error } = await supabase
     .from('tarifa')
     .select('id, proveedor_id, estado, fichero_hash, fichero_origen, periodo, created_at, publicada_at')
@@ -66,8 +70,24 @@ async function planificarLimpieza(supabase, tarifaId) {
   }
 
   const bloqueos = []
-  if (tarifa.estado !== 'borrador') bloqueos.push(`estado='${tarifa.estado}': solo se limpian tarifas en 'borrador'`)
-  if (tarifa.publicada_at) bloqueos.push(`publicada_at=${tarifa.publicada_at}: la tarifa llegó a publicarse`)
+  if (forzarPublicada) {
+    if (!['borrador', 'publicada'].includes(tarifa.estado)) {
+      bloqueos.push(`estado='${tarifa.estado}': con --forzar-publicada solo se limpian tarifas 'borrador' o 'publicada'`)
+    }
+    // Solo si no hay otra tarifa del proveedor (ninguna anterior que restaurar).
+    const otras = (await fetchPaginado(`tarifa (proveedor ${tarifa.proveedor_id})`, (desde, limite) => supabase
+      .from('tarifa').select('id, estado, periodo')
+      .eq('proveedor_id', tarifa.proveedor_id)
+      .order('id')
+      .range(desde, desde + limite - 1)))
+      .filter(t => t.id !== tarifaId)
+    if (otras.length) {
+      bloqueos.push(`--forzar-publicada: el proveedor tiene ${otras.length} tarifa(s) más (${otras.map(t => `${t.id} ${t.estado} ${t.periodo}`).join('; ')}); solo se permite si es la única`)
+    }
+  } else {
+    if (tarifa.estado !== 'borrador') bloqueos.push(`estado='${tarifa.estado}': solo se limpian tarifas en 'borrador' (para una 'publicada', ver --forzar-publicada)`)
+    if (tarifa.publicada_at) bloqueos.push(`publicada_at=${tarifa.publicada_at}: la tarifa llegó a publicarse`)
+  }
 
   const lineas = await fetchPaginado(`linea_cruda (tarifa_id=${tarifaId})`, (desde, limite) => supabase
     .from('linea_cruda').select('id, estado_revision, oferta_id')
@@ -128,8 +148,17 @@ async function planificarLimpieza(supabase, tarifaId) {
     else pcvBorrar.push({ id: p.id, nombre: p.nombre })
   }
 
+  // Con --forzar-publicada TODOS los pcv de la tarifa deben poderse borrar
+  // (creados después de la tarifa, no favoritos, sin uso en cartas, simulador
+  // ni otras ofertas); si no, se niega en lugar de dejar pcv a medias.
+  if (forzarPublicada && pcvConservar.length) {
+    const muestra = pcvConservar.slice(0, 10).map(p => `${p.id} "${p.nombre}" (${p.motivos.join('; ')})`).join(' | ')
+    bloqueos.push(`--forzar-publicada: ${pcvConservar.length} pcv de la tarifa no se pueden borrar: ${muestra}${pcvConservar.length > 10 ? ' | …' : ''}`)
+  }
+
   return {
     tarifa,
+    forzarPublicada,
     bloqueos,
     lineas,
     lineasPorEstado: contarPor(lineas, 'estado_revision'),
@@ -155,7 +184,10 @@ async function ejecutarLimpieza(supabase, plan) {
   for (const lote of lotes(plan.pcvBorrar.map(p => p.id))) {
     await paso('borrando proveedor_catalogo_vinos', supabase.from('proveedor_catalogo_vinos').delete().in('id', lote))
   }
-  await paso('borrando tarifa', supabase.from('tarifa').delete().eq('id', tarifaId).eq('estado', 'borrador'))
+  // Borra solo si el estado sigue siendo el que vio el plan ('borrador', o
+  // 'publicada' con --forzar-publicada).
+  const estadoPermitido = plan.forzarPublicada ? plan.tarifa.estado : 'borrador'
+  await paso('borrando tarifa', supabase.from('tarifa').delete().eq('id', tarifaId).eq('estado', estadoPermitido))
 
   return {
     lineas: plan.lineas.length,
