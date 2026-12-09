@@ -1,5 +1,7 @@
 'use strict'
 
+const { fetchPaginado } = require('./paginadoSupabase')
+
 /**
  * resolverPcv({ supabase, proveedor_id, codigo_articulo, claveDura, datosInsert, datosUpdate })
  *   → { id, accion: 'insert' | 'update', filaPrevia? }
@@ -59,12 +61,15 @@ async function resolverPcv({
   //    Nota: la columna `clave_dura` NO existe en la tabla; comparamos en JS
   //    porque claveDura es una proyección (nombre, bodega, formato_ml, anada).
   if (!existente && claveDura) {
-    const { data, error } = await supabase
-      .from('proveedor_catalogo_vinos')
-      .select('id, nombre, bodega, formato, anada, referencia, vino_id, disponibilidad, favorito, notas, pvp_recomendado, pvp_copa')
-      .eq('proveedor_id', proveedor_id)
-    if (error) throw error
-    const candidatos = Array.isArray(data) ? data : []
+    const candidatos = await fetchPaginado(
+      `proveedor_catalogo_vinos (candidatos claveDura de proveedor ${proveedor_id})`,
+      (desde, limite) => supabase
+        .from('proveedor_catalogo_vinos')
+        .select('id, nombre, bodega, formato, anada, referencia, vino_id, disponibilidad, favorito, notas, pvp_recomendado, pvp_copa')
+        .eq('proveedor_id', proveedor_id)
+        .order('id')
+        .range(desde, desde + limite - 1),
+    )
     existente = candidatos.find(row => claveDura.matches(row)) || null
   }
 
