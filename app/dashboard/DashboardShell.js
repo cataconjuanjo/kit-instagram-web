@@ -353,7 +353,7 @@ export default function DashboardLayout({ children }) {
     try {
       window.localStorage.removeItem('carta_viva_private_last_activity')
     } catch {}
-    await supabase.auth.signOut()
+    await supabase.auth.signOut({ scope: 'local' })
     window.location.href = '/login'
   }
 

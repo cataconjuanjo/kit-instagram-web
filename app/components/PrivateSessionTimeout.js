@@ -48,7 +48,9 @@ export default function PrivateSessionTimeout({
         window.localStorage.removeItem('carta_viva_admin_restaurant_email')
         window.localStorage.removeItem('carta_viva_admin_restaurant_id')
       } catch {}
-      await supabase.auth.signOut()
+      // scope 'local': la expulsión por inactividad cierra solo esta sesión
+      // (por defecto supabase-js revoca TODAS las sesiones del usuario).
+      await supabase.auth.signOut({ scope: 'local' })
       window.location.href = redirectTo
     }
 
