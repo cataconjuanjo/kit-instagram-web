@@ -63,11 +63,27 @@ export default function AdminLayout({ children }) {
         setSearch('')
         setProfileOpen(false)
         setNotificationOpen(false)
+        setMenuOpen(false)
       }
     }
     window.addEventListener('keydown', onKeyDown)
     return () => window.removeEventListener('keydown', onKeyDown)
   }, [])
+
+  // Drawer móvil: se cierra al cambiar de ruta (incluida la navegación por router.push)
+  const [menuPathname, setMenuPathname] = useState(pathname)
+  if (menuPathname !== pathname) {
+    setMenuPathname(pathname)
+    setMenuOpen(false)
+  }
+
+  // Con el drawer abierto en móvil, el fondo no hace scroll
+  useEffect(() => {
+    if (!menuOpen) return undefined
+    const previousOverflow = document.body.style.overflow
+    document.body.style.overflow = 'hidden'
+    return () => { document.body.style.overflow = previousOverflow }
+  }, [menuOpen])
 
   const matchRest = pathname.match(/\/admin\/restaurante\/([^/]+)/)
   const currentId = matchRest?.[1]
@@ -102,7 +118,7 @@ export default function AdminLayout({ children }) {
     <GuideModeProvider restaurantId="consultor">
     <PrivateSessionTimeout timeoutMinutes={30} />
     <div className={styles.shell}>
-      <nav className={`${styles.sidebar} ${menuOpen ? styles.sidebarOpen : ''}`} aria-label="Panel de administración">
+      <nav id="admin-sidebar" className={`${styles.sidebar} ${menuOpen ? styles.sidebarOpen : ''}`} aria-label="Panel de administración">
         <div className={styles.brand}>
           <div className={styles.brandIdentity}>
             <BrandLogo variant="markDark" className={styles.brandMark} />
@@ -311,12 +327,19 @@ export default function AdminLayout({ children }) {
         </div>
       </nav>
 
-      {menuOpen && <div className={styles.overlay} onClick={() => setMenuOpen(false)} />}
+      {menuOpen && <div className={styles.overlay} onClick={() => setMenuOpen(false)} aria-hidden="true" />}
 
       <div className={styles.main}>
         <div className={styles.mobileBar}>
-          <button type="button" className={styles.menuToggle} onClick={() => setMenuOpen(true)}>
-            <svg viewBox="0 0 20 20" fill="currentColor" width={18} height={18}>
+          <button
+            type="button"
+            className={styles.menuToggle}
+            onClick={() => setMenuOpen(open => !open)}
+            aria-label={menuOpen ? 'Cerrar menú' : 'Abrir menú'}
+            aria-expanded={menuOpen}
+            aria-controls="admin-sidebar"
+          >
+            <svg viewBox="0 0 20 20" fill="currentColor" width={18} height={18} aria-hidden="true">
               <path fillRule="evenodd" d="M3 5h14a1 1 0 0 1 0 2H3a1 1 0 0 1 0-2zm0 4h14a1 1 0 0 1 0 2H3a1 1 0 0 1 0-2zm0 4h14a1 1 0 0 1 0 2H3a1 1 0 0 1 0-2z" clipRule="evenodd"/>
             </svg>
           </button>

@@ -18582,3 +18582,338 @@ a.supplier-btn-primary {
   justify-content: flex-end;
   gap: 8px;
 }
+
+/* ══════════════════════════════════════════════════════════════
+   ADMIN RESPONSIVE — panel /admin usable a 360–430 px
+   Breakpoints: móvil ≤ 767 px · tablet 768–1024 px (el drawer de
+   layout.module.css ya cambia a 1024). Todo va dentro de media
+   queries y acotado a .admin-main: escritorio (≥ 1025 px) no cambia.
+══════════════════════════════════════════════════════════════ */
+
+/* ── Tablet y móvil ── */
+@media (max-width: 1024px) {
+  /* Red de seguridad, no solución: clip no crea contenedor de scroll
+     y no rompe position: sticky. */
+  body:has(.admin-main) {
+    overflow-x: clip;
+  }
+
+  /* Pestañas de la ficha: pegadas bajo barra oscura (67 px) + buscador (56 px) */
+  .admin-main .ws-tabs {
+    top: calc(123px + env(safe-area-inset-top, 0px));
+  }
+}
+
+/* ── Móvil ── */
+@media (max-width: 767px) {
+  .admin-main img,
+  .admin-main video,
+  .admin-main canvas {
+    max-width: 100%;
+    height: auto;
+  }
+
+  .admin-main pre {
+    max-width: 100%;
+    overflow-x: auto;
+  }
+
+  /* Tablas: scroll horizontal dentro de su caja, nunca de la página */
+  .admin-main table {
+    display: block;
+    max-width: 100%;
+    overflow-x: auto;
+    -webkit-overflow-scrolling: touch;
+  }
+
+  /* Texto base ≥ 15 px */
+  .admin-main p,
+  .admin-main li,
+  .admin-overlay-body p {
+    font-size: 15px;
+  }
+
+  .admin-main .radar-data-note {
+    font-size: 14px !important;
+  }
+
+  /* Inputs ≥ 16 px: evita el zoom automático de iOS */
+  .admin-main input:not([type="checkbox"]):not([type="radio"]):not([type="range"]),
+  .admin-main select,
+  .admin-main textarea {
+    max-width: 100%;
+    min-height: 44px;
+    font-size: 16px;
+  }
+
+  /* Áreas táctiles ≥ 44 px */
+  .admin-main .admin-btn-ghost,
+  .admin-main .admin-plain-button,
+  .admin-main .ws-btn-primary,
+  .admin-main .ws-btn-secondary,
+  .admin-main .ws-actions-toggle,
+  .admin-main .ws-actions-dropdown-panel button,
+  .admin-main .ws-actions-dropdown-panel a,
+  .admin-main .consultant-decision-actions button,
+  .admin-main .radar-command-bar a,
+  .admin-main .radar-mi-dia li a,
+  .admin-overlay-footer button,
+  .admin-overlay-actions a,
+  .admin-overlay-actions button {
+    min-height: 44px;
+  }
+
+  .admin-main .admin-btn-ghost,
+  .admin-main .radar-command-bar a,
+  .admin-main .radar-mi-dia li a {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 14px;
+  }
+
+  .admin-overlay-close {
+    width: 44px;
+    height: 44px;
+  }
+
+  /* ── Modales a pantalla completa (antes solo ≤ 640 px) ── */
+  .admin-overlay-panel,
+  .admin-overlay-panel.is-modal {
+    width: 100%;
+    height: 100dvh;
+    max-height: 100dvh;
+    margin: 0;
+    border-radius: 0;
+  }
+
+  .admin-overlay-header {
+    padding: max(16px, env(safe-area-inset-top)) 16px 14px;
+  }
+
+  .admin-overlay-body {
+    padding: 18px 16px 28px;
+  }
+
+  .admin-overlay-actions {
+    grid-template-columns: 1fr;
+  }
+
+  .admin-overlay-footer {
+    flex-wrap: wrap;
+    padding: 12px 16px max(12px, env(safe-area-inset-bottom));
+  }
+
+  .admin-overlay-footer > * {
+    flex: 1 1 140px;
+  }
+
+  /* ── Radar (/admin/consultoria) ── */
+  .admin-main .radar-header {
+    padding: 18px 16px 14px;
+  }
+
+  .admin-main .radar-header h2 {
+    font-size: 1.45rem;
+  }
+
+  .admin-main .radar-header-actions .admin-btn-ghost {
+    flex: 1 1 100%;
+  }
+
+  .admin-main .radar-mi-dia,
+  .admin-main .radar-no-foto-card {
+    width: auto;
+    margin: 16px;
+    padding: 16px;
+  }
+
+  .admin-main .radar-mi-dia li {
+    flex-direction: column;
+    align-items: stretch;
+  }
+
+  .admin-main .radar-mi-dia li a {
+    width: 100%;
+    white-space: normal;
+    text-align: center;
+  }
+
+  .admin-main .radar-no-foto-card {
+    flex-direction: column;
+    align-items: stretch;
+  }
+
+  .admin-main .executive-radar-summary {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 10px;
+    margin: 16px;
+  }
+
+  .admin-main .executive-radar-summary article {
+    min-width: 0;
+  }
+
+  .admin-main .activation-funnel-summary,
+  .admin-main .radar-propuestas-seguimiento,
+  .admin-main .economic-defense-panel {
+    margin: 0 16px 14px;
+    padding: 14px;
+  }
+
+  .admin-main .activation-funnel-summary b {
+    white-space: normal;
+  }
+
+  .admin-main .radar-propuestas-seguimiento {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 12px;
+  }
+
+  .admin-main .economic-defense-head {
+    flex-direction: column;
+  }
+
+  .admin-main .economic-defense-grid {
+    grid-template-columns: 1fr;
+  }
+
+  .admin-main .radar-command-bar {
+    margin: 0 16px 16px;
+  }
+
+  .admin-main .radar-command-bar a {
+    flex: 1 1 140px;
+  }
+
+  /* Filtros: una sola fila con scroll horizontal, sin salto de línea */
+  .admin-main .radar-filterbar {
+    flex-wrap: nowrap;
+    gap: 0;
+    padding: 0 8px;
+    overflow-x: auto;
+    -webkit-overflow-scrolling: touch;
+    scroll-padding-inline: 8px;
+  }
+
+  .admin-main .radar-filterbar button {
+    flex: 0 0 auto;
+    min-height: 44px;
+    padding: 10px 12px;
+    font-size: 14px;
+    white-space: nowrap;
+  }
+
+  .admin-main .radar-list {
+    padding: 12px 16px;
+    gap: 12px;
+  }
+
+  /* Tarjeta de restaurante: contenido apilado, acciones a ancho completo */
+  .admin-main .radar-row {
+    display: flex;
+    flex-direction: column;
+  }
+
+  .admin-main .radar-card-link {
+    grid-template-columns: 44px minmax(0, 1fr);
+    gap: 10px 12px;
+    min-height: 0;
+    padding: 14px 14px 12px;
+  }
+
+  .admin-main .radar-favorite {
+    top: 8px;
+    right: 8px;
+    left: auto;
+    width: 44px;
+    height: 44px;
+  }
+
+  .admin-main .radar-info {
+    padding-right: 44px; /* hueco de la estrella, solo en la fila del nombre */
+  }
+
+  .admin-main .radar-info strong {
+    white-space: normal;
+    font-size: 1rem;
+  }
+
+  .admin-main .radar-info > span {
+    white-space: normal;
+    font-size: 14px;
+  }
+
+  .admin-main .radar-executive-line {
+    font-size: 13px;
+  }
+
+  .admin-main .radar-alerta,
+  .admin-main .radar-next,
+  .admin-main .radar-cta {
+    grid-column: 1 / -1;
+  }
+
+  .admin-main .radar-alerta {
+    display: flex;
+  }
+
+  .admin-main .radar-alerta strong {
+    white-space: normal;
+    font-size: 14px;
+  }
+
+  .admin-main .radar-alerta span,
+  .admin-main .radar-next strong {
+    font-size: 14px;
+  }
+
+  .admin-main .radar-next small {
+    font-size: 13px;
+  }
+
+  .admin-main .radar-cta {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    width: 100%;
+    min-height: 44px;
+    font-size: 14px;
+  }
+
+  .admin-main .radar-quick-button {
+    position: static;
+    align-self: stretch;
+    min-height: 44px;
+    margin: 0 14px 14px;
+    font-size: 14px;
+  }
+
+  /* ── Ficha de restaurante (/admin/restaurante/[id]) ── */
+  .admin-main .ws-tabs {
+    top: calc(61px + env(safe-area-inset-top, 0px));
+    padding: 0 8px;
+  }
+
+  .admin-main .ws-tabs button {
+    font-size: 14px;
+    padding: 10px 12px;
+  }
+
+  .admin-main .ws-title {
+    overflow-wrap: anywhere;
+  }
+}
+
+/* ── Móvil estrecho: KPIs a una columna ── */
+@media (max-width: 379px) {
+  .admin-main .executive-radar-summary,
+  .admin-main .radar-propuestas-seguimiento,
+  .admin-main .economic-defense-kpis,
+  .admin-main .inventory-intelligence-kpis,
+  .admin-main .ws-metrics-grid,
+  .admin-main .alerts-summary,
+  .admin-overlay-body .alerts-summary {
+    grid-template-columns: 1fr;
+  }
+}

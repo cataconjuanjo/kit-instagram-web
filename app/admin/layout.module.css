@@ -352,6 +352,9 @@
   margin-left: 220px;
   min-height: 100vh;
   flex: 1;
+  /* Sin esto, el flex item crece hasta el min-content de su hijo más ancho
+     y la página entera gana scroll horizontal. */
+  min-width: 0;
   display: flex;
   flex-direction: column;
   color: #171416;
@@ -976,12 +979,27 @@
 
 @media (max-width: 1024px) {
   .sidebar {
+    width: min(300px, 86vw);
     transform: translateX(-100%);
-    transition: transform 250ms ease;
+    /* visibility retrasada: cerrado no se puede tabular, pero la animación se ve */
+    visibility: hidden;
+    transition: transform 250ms ease, visibility 0s linear 250ms;
   }
 
   .sidebarOpen {
     transform: translateX(0);
+    visibility: visible;
+    transition: transform 250ms ease;
+    box-shadow: 12px 0 40px rgba(28, 14, 19, 0.35);
+  }
+
+  /* El modo compacto de maridaje-lab no aplica al drawer */
+  .shell:has(:global(.lab-main)) .sidebar {
+    width: min(300px, 86vw);
+  }
+
+  .shell:has(:global(.lab-main)) .main {
+    margin-left: 0;
   }
 
   .overlay {
@@ -997,7 +1015,7 @@
   }
 
   .topbar {
-    top: calc(59px + env(safe-area-inset-top, 0px));
+    top: calc(67px + env(safe-area-inset-top, 0px));
     grid-template-columns: 1fr auto;
   }
 
@@ -1006,11 +1024,16 @@
   }
 }
 
-@media (max-width: 600px) {
+/* ── Móvil (< 768 px) ── */
+@media (max-width: 767px) {
+  /* Solo la barra oscura queda fija; el buscador va a ancho completo debajo
+     y se desplaza con la página para no comerse media pantalla. */
   .topbar {
+    position: static;
     grid-template-columns: 1fr;
+    gap: 0;
     padding: 8px 14px;
-    min-height: 52px;
+    min-height: 0;
   }
 
   .topActions {
@@ -1019,5 +1042,98 @@
 
   .globalSearch kbd {
     display: none;
+  }
+
+  .globalSearch input {
+    min-height: 44px;
+    font-size: 16px; /* evita el zoom automático de iOS */
+  }
+
+  .searchResults a {
+    min-height: 44px;
+    padding: 12px 14px;
+  }
+
+  .searchResults strong {
+    font-size: 15px;
+  }
+
+  .searchResults span {
+    font-size: 13px;
+  }
+
+  .mobileBar {
+    padding: calc(8px + env(safe-area-inset-top, 0px)) 12px 8px;
+  }
+
+  /* Drawer: áreas táctiles ≥ 44 px y texto legible */
+  .brandLabel {
+    font-size: 10px;
+  }
+
+  .brandName {
+    font-size: 15px;
+  }
+
+  .navGroupTitle,
+  .navGroupHeaderBtn {
+    min-height: 40px;
+    padding: 12px 16px 6px;
+    font-size: 11px;
+  }
+
+  .navGroupCount {
+    font-size: 11px;
+  }
+
+  .navLink {
+    min-height: 44px;
+    padding: 10px 16px;
+    font-size: 15px;
+  }
+
+  .subItemBtn,
+  .subItemLink {
+    min-height: 44px;
+    padding-left: 28px;
+    font-size: 15px;
+  }
+
+  .subItemFicha {
+    width: 44px;
+  }
+
+  .statusDot,
+  .subItemSpinner {
+    width: 8px;
+    height: 8px;
+  }
+
+  .subEmpty,
+  .subViewAll {
+    padding-left: 28px;
+    font-size: 14px;
+  }
+
+  .subViewAll {
+    min-height: 44px;
+    display: flex;
+    align-items: center;
+  }
+
+  .logoutButton {
+    min-height: 44px;
+    font-size: 15px;
+  }
+
+  .sidebarFooter {
+    padding-bottom: calc(12px + env(safe-area-inset-bottom, 0px));
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .sidebar,
+  .sidebarOpen {
+    transition: none;
   }
 }
