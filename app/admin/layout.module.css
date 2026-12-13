@@ -1010,6 +1010,13 @@
     margin-left: 0;
   }
 
+  /* Páginas que no usan .admin-main (p. ej. duplicados) no pueden ser
+     más anchas que el área principal */
+  .main > * {
+    min-width: 0;
+    max-width: 100%;
+  }
+
   .mobileBar {
     display: flex;
   }

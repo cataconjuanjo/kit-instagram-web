@@ -162,7 +162,7 @@ export default function DuplicadosPage () {
 // ── Estilos ───────────────────────────────────────────────────────────────────
 
 const styles = {
-  page:    { padding: '24px 32px', maxWidth: 960, margin: '0 auto' },
+  page:    { padding: '24px clamp(16px, 4vw, 32px)', maxWidth: 'min(960px, 100%)', margin: '0 auto' },
   header:  { display: 'flex', alignItems: 'baseline', gap: 12, marginBottom: 24 },
   titulo:  { margin: 0, fontSize: 20, fontWeight: 600 },
   badge:   { fontSize: 13, color: '#666', background: '#f3f3f3', borderRadius: 12,
@@ -175,7 +175,7 @@ const styles = {
              marginBottom: 12, padding: '16px 20px' },
   sides:   { display: 'flex', gap: 16, alignItems: 'flex-start' },
 
-  lado:    { flex: 1 },
+  lado:    { flex: 1, minWidth: 0, overflowWrap: 'anywhere' },
   ladoLabel:{ fontSize: 11, fontWeight: 700, color: '#aaa', letterSpacing: '0.05em',
               marginBottom: 4, textTransform: 'uppercase' },
   nombre:  { fontSize: 15, fontWeight: 600, marginBottom: 2 },

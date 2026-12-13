@@ -330,3 +330,10 @@
   color: #2d7a50;
   font-weight: 700;
 }
+
+/* ── Móvil: fila de uso a 2 columnas (antes 160px · 1fr · 160px · 80px) ── */
+@media (max-width: 767px) {
+  .usageRow {
+    grid-template-columns: minmax(0, 1fr) auto;
+  }
+}

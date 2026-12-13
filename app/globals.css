@@ -18824,6 +18824,7 @@ a.supplier-btn-primary {
 
   .admin-main .radar-card-link {
     grid-template-columns: 44px minmax(0, 1fr);
+    align-items: start;
     gap: 10px 12px;
     min-height: 0;
     padding: 14px 14px 12px;
@@ -18894,6 +18895,83 @@ a.supplier-btn-primary {
     min-height: 44px;
     margin: 0 14px 14px;
     font-size: 14px;
+  }
+
+  /* ── Otras pantallas (medidas a 390 px en la preview) ── */
+  /* Alertas / Acciones: filtros en una fila con scroll y toolbar apilada */
+  .admin-main .actions-filterbar {
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    -webkit-overflow-scrolling: touch;
+    scrollbar-width: none;
+  }
+
+  .admin-main .actions-filterbar::-webkit-scrollbar {
+    display: none;
+  }
+
+  .admin-main .actions-filterbar button {
+    flex: 0 0 auto;
+    min-height: 44px;
+    font-size: 14px;
+  }
+
+  .admin-main .alerts-toolbar,
+  .admin-main.alerts-workspace .alerts-toolbar,
+  .alerts-workspace .alerts-toolbar {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .admin-main .alerts-toolbar-search {
+    grid-column: auto;
+  }
+
+  .admin-main .alerts-toolbar label {
+    min-width: 0;
+    font-size: 13px;
+  }
+
+  /* Simulador de cartas: acciones de cabecera en varias filas */
+  .admin-main .sim-topbar-actions {
+    flex-wrap: wrap;
+    flex-shrink: 1;
+    width: 100%;
+  }
+
+  .admin-main .sim-topbar-actions > * {
+    flex: 1 1 140px;
+    min-height: 44px;
+  }
+
+  /* Proveedores: pestañas con scroll y resumen del hero a 2 columnas */
+  .admin-main .supplier-page-tabs {
+    overflow-x: auto;
+    scrollbar-width: none;
+  }
+
+  .admin-main .supplier-page-tab {
+    flex: 0 0 auto;
+    min-height: 44px;
+  }
+
+  .admin-main .consult-hero {
+    min-width: 0;
+  }
+
+  .admin-main .consult-summary {
+    grid-template-columns: auto minmax(0, 1fr);
+  }
+
+  /* Maridaje lab: formulario a una columna */
+  .admin-main .admin-create-form,
+  .lab-main .admin-create-form {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .admin-main .admin-create-form > *,
+  .lab-main .admin-create-form > * {
+    grid-column: 1 / -1;
+    min-width: 0;
   }
 
   /* ── Ficha de restaurante (/admin/restaurante/[id]) ── */
