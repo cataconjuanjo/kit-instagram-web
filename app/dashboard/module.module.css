@@ -7082,3 +7082,35 @@ button.itemCard {
   font-variant-numeric: lining-nums tabular-nums;
   font-feature-settings: "lnum" 1, "tnum" 1;
 }
+
+/* ── Móvil (≤767 px): cortes de sala y estadísticas ─────────────────
+   `1fr` equivale a minmax(auto, 1fr): el min-content de una tarjeta (textos
+   con nowrap, cabeceras sin wrap) ensanchaba la columna y la página. */
+@media (max-width: 767px) {
+  .salaGrid,
+  .gridTwo,
+  .gridThree {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .salaGrid > *,
+  .salaRightCol > *,
+  .gridTwo > *,
+  .gridThree > *,
+  .panel {
+    min-width: 0;
+  }
+
+  .inicioCard {
+    min-width: 0;
+    padding: 18px;
+  }
+
+  .panelHead {
+    flex-wrap: wrap;
+  }
+
+  .salaLinkRow {
+    flex-wrap: wrap;
+  }
+}

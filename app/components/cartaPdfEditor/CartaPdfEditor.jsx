@@ -1430,12 +1430,14 @@ export function CartaPdfEditor({ slug, volverA = null }) {
       </aside>
 
       <div className="cpdf-shell__main">
-        <CartaImprimible
-          restaurante={restaurante}
-          secciones={secciones}
-          config={configPreview}
-          idioma={idiomaEditor}
-        />
+        <VistaPreviaEscalada>
+          <CartaImprimible
+            restaurante={restaurante}
+            secciones={secciones}
+            config={configPreview}
+            idioma={idiomaEditor}
+          />
+        </VistaPreviaEscalada>
       </div>
 
       {status.text && (
@@ -1444,6 +1446,50 @@ export function CartaPdfEditor({ slug, volverA = null }) {
         </div>
       )}
     </main>
+  )
+}
+
+// Vista previa A4 escalada al ancho disponible (móvil). La hoja mide 210mm
+// (~794 px); si no cabe se reduce con transform y se fija la altura escalada
+// para mantener la proporción. En escritorio la escala es 1 y no se aplica
+// ningún estilo. El PDF sale de /imprimir/carta-pdf, no de este DOM.
+function VistaPreviaEscalada({ children }) {
+  const outerRef = useRef(null)
+  const innerRef = useRef(null)
+  const [ajuste, setAjuste] = useState({ escala: 1, alto: null })
+
+  useEffect(() => {
+    const outer = outerRef.current
+    const inner = innerRef.current
+    if (!outer || !inner || typeof ResizeObserver === 'undefined') return undefined
+    // ResizeObserver dispara una primera vez al observar: no hace falta medir a mano
+    const observer = new ResizeObserver(() => {
+      const disponible = outer.clientWidth
+      const natural = inner.offsetWidth // offsetWidth no se ve afectado por transform
+      const escala = natural > 0 && disponible > 0 ? Math.min(1, disponible / natural) : 1
+      const alto = escala < 1 ? Math.ceil(inner.offsetHeight * escala) : null
+      setAjuste(prev => (prev.escala === escala && prev.alto === alto ? prev : { escala, alto }))
+    })
+    observer.observe(outer)
+    observer.observe(inner)
+    return () => observer.disconnect()
+  }, [])
+
+  const escalada = ajuste.escala < 1
+  return (
+    <div
+      ref={outerRef}
+      className={`cpdf-preview-fit${escalada ? ' is-scaled' : ''}`}
+      style={escalada && ajuste.alto ? { height: ajuste.alto } : undefined}
+    >
+      <div
+        ref={innerRef}
+        className="cpdf-preview-fit__inner"
+        style={escalada ? { transform: `scale(${ajuste.escala})` } : undefined}
+      >
+        {children}
+      </div>
+    </div>
   )
 }
 
