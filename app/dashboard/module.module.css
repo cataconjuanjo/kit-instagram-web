@@ -7083,6 +7083,18 @@ button.itemCard {
   font-feature-settings: "lnum" 1, "tnum" 1;
 }
 
+/* Columnas de tablas de estadísticas (antes inline en estadisticas/page.js).
+   Escritorio: mismas medidas que tenían; la columna de texto con minmax(0, 1fr). */
+.tableHeader.colsAprendizaje,
+.tableRow.colsAprendizaje {
+  grid-template-columns: minmax(0, 1fr) 90px 90px 60px;
+}
+
+.tableHeader.colsActividad,
+.tableRow.colsActividad {
+  grid-template-columns: 80px minmax(0, 1fr) 110px;
+}
+
 /* ── Móvil (≤767 px): cortes de sala y estadísticas ─────────────────
    `1fr` equivale a minmax(auto, 1fr): el min-content de una tarjeta (textos
    con nowrap, cabeceras sin wrap) ensanchaba la columna y la página. */
@@ -7112,5 +7124,48 @@ button.itemCard {
 
   .salaLinkRow {
     flex-wrap: wrap;
+  }
+
+  /* Briefing: el detalle (nombre de vino) iba en .briefingRowRight con
+     flex-shrink:0 y sin wrap; ahora baja de línea si no cabe */
+  .briefingRow {
+    flex-wrap: wrap;
+    align-items: flex-start;
+    min-width: 0;
+  }
+
+  .briefingRowTitle {
+    flex: 1 1 auto;
+    white-space: normal;
+  }
+
+  .briefingRowRight {
+    flex-shrink: 1;
+    flex-wrap: wrap;
+    min-width: 0;
+  }
+
+  .briefingRowDetail {
+    text-align: left;
+    overflow-wrap: anywhere;
+  }
+
+  /* Estadísticas: tablas (antes con gridTemplateColumns inline fijos) */
+  .tableHeader.colsAprendizaje,
+  .tableRow.colsAprendizaje {
+    grid-template-columns: minmax(0, 1fr) 40px 56px 52px;
+    gap: 6px;
+  }
+
+  .tableHeader.colsActividad,
+  .tableRow.colsActividad {
+    grid-template-columns: 64px minmax(0, 1fr) 72px;
+    gap: 6px;
+  }
+
+  .tableHeader.colsAprendizaje p,
+  .tableHeader.colsActividad p {
+    min-width: 0;
+    overflow-wrap: anywhere;
   }
 }

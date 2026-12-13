@@ -1063,4 +1063,35 @@
   .tdActions > * + * {
     margin-left: 0 !important; /* el botón lleva marginLeft inline */
   }
+
+  /* Grupo de pedido por proveedor: el bloque nombre/contacto no tenía
+     min-width:0 y el contacto (tel · email) empujaba fuera el total "9 BOT." */
+  .pedidoGrupo {
+    padding: 14px;
+    min-width: 0;
+  }
+
+  .pedidoGrupoHead > :first-child {
+    flex: 1 1 auto;
+    min-width: 0;
+  }
+
+  .pedidoGrupoHead > :last-child {
+    flex-shrink: 0;
+  }
+
+  .pedidoGrupoNombre,
+  .pedidoGrupoContacto {
+    overflow-wrap: anywhere;
+  }
+
+  .pedidoVinoLinea {
+    flex-wrap: wrap;
+  }
+
+  .pedidoVinoRight {
+    flex-shrink: 1;
+    flex-wrap: wrap;
+    min-width: 0;
+  }
 }
