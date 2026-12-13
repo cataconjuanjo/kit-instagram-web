@@ -18847,6 +18847,29 @@ a.supplier-btn-primary {
     font-size: 1rem;
   }
 
+  /* Etiquetas de prioridad/estado visibles (antes ocultas ≤ 600 px):
+     una fila con scroll horizontal si no caben */
+  .admin-main .radar-tags,
+  .admin-main .radar-tags:hover {
+    display: flex;
+    flex-wrap: nowrap;
+    max-height: none;
+    overflow-x: auto;
+    overflow-y: hidden;
+    -webkit-overflow-scrolling: touch;
+    scrollbar-width: none;
+    padding-bottom: 2px;
+  }
+
+  .admin-main .radar-tags::-webkit-scrollbar {
+    display: none;
+  }
+
+  .admin-main .radar-tags .radar-tag {
+    flex: 0 0 auto;
+    font-size: 12px;
+  }
+
   .admin-main .radar-info > span {
     white-space: normal;
     font-size: 14px;
@@ -18929,6 +18952,27 @@ a.supplier-btn-primary {
   .admin-main .alerts-toolbar label {
     min-width: 0;
     font-size: 13px;
+  }
+
+  /* Alertas / Acciones: áreas táctiles ≥ 44 px en tarjetas y cabecera */
+  .admin-main .alert-work-card a,
+  .admin-main .alert-work-card button,
+  .admin-main .alert-work-card summary,
+  .admin-main .actions-group-head,
+  .admin-main .buzon-tabs a,
+  .admin-main .ws-header-actions button {
+    min-height: 44px;
+  }
+
+  .admin-main .alert-work-card a,
+  .admin-main .alert-work-card summary,
+  .admin-main .buzon-tabs a {
+    display: inline-flex;
+    align-items: center;
+  }
+
+  .admin-main .alert-work-card button {
+    font-size: 14px;
   }
 
   /* Simulador de cartas: acciones de cabecera en varias filas */
