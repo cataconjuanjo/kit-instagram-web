@@ -1000,3 +1000,98 @@
   border-radius: 3px;
   transition: width 0.3s;
 }
+
+/* ── Móvil (≤767 px) ───────────────────────────────────────────────
+   Va al final del archivo a propósito: la media query de 390 px de arriba
+   quedaba anulada por la regla base de .pedidoHero, declarada después. */
+@media (max-width: 767px) {
+  .pedidoHero {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .pedidoHeroKpi {
+    min-width: 0;
+    padding: 18px 20px;
+  }
+
+  .pedidoHeroNum {
+    font-size: 44px;
+    overflow-wrap: anywhere;
+  }
+
+  .pedidoSectionHeader {
+    flex-wrap: wrap;
+    padding: 16px;
+  }
+
+  .pedidoSectionHeader > * {
+    min-width: 0;
+  }
+
+  .pedidoH2 {
+    font-size: 28px;
+  }
+
+  .pedidoHeaderActions {
+    flex-wrap: wrap;
+    flex-shrink: 1;
+    width: 100%;
+    padding-top: 0;
+  }
+
+  .pedidoHeaderActions > * {
+    flex: 1 1 auto;
+    min-height: 44px;
+  }
+
+  .pedidoBody {
+    padding: 0 16px 16px;
+  }
+
+  /* Editar / Cerrar botella: apilados dentro de su celda */
+  .tdActions {
+    white-space: normal;
+  }
+
+  .tdActions > * {
+    display: block;
+    width: 100%;
+    min-height: 44px;
+    margin: 0 0 6px;
+  }
+
+  .tdActions > * + * {
+    margin-left: 0 !important; /* el botón lleva marginLeft inline */
+  }
+
+  /* Grupo de pedido por proveedor: el bloque nombre/contacto no tenía
+     min-width:0 y el contacto (tel · email) empujaba fuera el total "9 BOT." */
+  .pedidoGrupo {
+    padding: 14px;
+    min-width: 0;
+  }
+
+  .pedidoGrupoHead > :first-child {
+    flex: 1 1 auto;
+    min-width: 0;
+  }
+
+  .pedidoGrupoHead > :last-child {
+    flex-shrink: 0;
+  }
+
+  .pedidoGrupoNombre,
+  .pedidoGrupoContacto {
+    overflow-wrap: anywhere;
+  }
+
+  .pedidoVinoLinea {
+    flex-wrap: wrap;
+  }
+
+  .pedidoVinoRight {
+    flex-shrink: 1;
+    flex-wrap: wrap;
+    min-width: 0;
+  }
+}

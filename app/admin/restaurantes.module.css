@@ -337,3 +337,101 @@
     grid-template-columns: minmax(0, 1fr) auto;
   }
 }
+
+/* ── Móvil (≤767 px): la tabla de accesos (1425 px) pasa a tarjetas ──
+   Columnas de app/admin/page.js: 1 Restaurante · 2 Email · 3 Ciudad · 4 Plan ·
+   5 Estado · 6 Carta · 7 Etiquetas · 8 Último acceso · 9 Sesiones ·
+   10 Uso activo · 11 Acciones. En la tarjeta: nombre, plan, estado y acciones. */
+@media (max-width: 767px) {
+  .tableWrap {
+    overflow-x: visible;
+    border: 0;
+    border-radius: 0;
+  }
+
+  .table,
+  .table tbody {
+    display: block;
+    width: 100%;
+  }
+
+  .table thead {
+    display: none;
+  }
+
+  .table tr {
+    display: grid;
+    grid-template-columns: auto auto minmax(0, 1fr);
+    align-items: center;
+    gap: 10px 8px;
+    margin-bottom: 10px;
+    padding: 14px;
+    border: 1px solid #e8e5df;
+    border-radius: 12px;
+    background: #fff;
+  }
+
+  .table tr:hover td {
+    background: transparent;
+  }
+
+  .table td {
+    display: block;
+    min-width: 0;
+    padding: 0;
+    border: 0;
+  }
+
+  .table td:nth-child(2),
+  .table td:nth-child(3),
+  .table td:nth-child(6),
+  .table td:nth-child(7),
+  .table td:nth-child(8),
+  .table td:nth-child(9),
+  .table td:nth-child(10) {
+    display: none;
+  }
+
+  .tdNombre {
+    grid-column: 1 / -1;
+    min-width: 0;
+    font-size: 16px;
+    overflow-wrap: anywhere;
+  }
+
+  .planBadge {
+    margin-left: 0;
+    font-size: 12px;
+  }
+
+  .estadoBadge {
+    font-size: 12px;
+  }
+
+  .tdAcciones {
+    grid-column: 1 / -1;
+    white-space: normal;
+  }
+
+  .accionesWrap {
+    display: flex;
+    gap: 8px;
+  }
+
+  .btnEditar,
+  .btnDash {
+    flex: 1 1 0;
+    min-height: 44px;
+    font-size: 14px;
+  }
+
+  .btnMenu {
+    min-width: 44px;
+    min-height: 44px;
+  }
+
+  /* fila "Sin restaurantes todavía" (colSpan) */
+  .table td.empty {
+    grid-column: 1 / -1;
+  }
+}

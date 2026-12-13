@@ -2271,14 +2271,14 @@ export default function Estadisticas() {
                     <div style={{ marginBottom: otros.length ? 20 : 0 }}>
                       <p className={styles.eyebrow} style={{ marginBottom: 8 }}>Recomendado sin venta</p>
                       <div className={styles.table}>
-                        <div className={styles.tableHeader} style={{ gridTemplateColumns: '1fr 90px 90px 60px' }}>
+                        <div className={`${styles.tableHeader} ${styles.colsAprendizaje}`}>
                           <p>Vino</p>
                           <p style={{ textAlign: 'right' }}>Rec.</p>
                           <p style={{ textAlign: 'right' }}>TPV atrib.</p>
                           <p style={{ textAlign: 'right' }}>Margen</p>
                         </div>
                         {sinVenta.map(item => (
-                          <div className={styles.tableRow} key={`aprendizaje-${item.clave}-${item.tipo}`} style={{ gridTemplateColumns: '1fr 90px 90px 60px' }}>
+                          <div className={`${styles.tableRow} ${styles.colsAprendizaje}`} key={`aprendizaje-${item.clave}-${item.tipo}`}>
                             <p style={{ fontSize: 13, fontWeight: 500, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{item.vino}</p>
                             <p style={{ fontSize: 13, textAlign: 'right', color: 'var(--cv-text-muted)' }}>{item.recomendaciones}</p>
                             <p style={{ fontSize: 13, textAlign: 'right', color: 'var(--cv-text-muted)' }}>{item.ventasTpvAtribuidas}</p>
@@ -2779,7 +2779,7 @@ export default function Estadisticas() {
             <div className={styles.panelBody}>
               {statsFiltradas.length ? (
                 <div className={styles.table}>
-                  <div className={styles.tableHeader} style={{ gridTemplateColumns: '80px 1fr 110px' }}>
+                  <div className={`${styles.tableHeader} ${styles.colsActividad}`}>
                     <p>Tipo</p>
                     <p>Actividad</p>
                     <p style={{ textAlign: 'right' }}>Hora</p>
@@ -2787,7 +2787,7 @@ export default function Estadisticas() {
                   {filasPagina.map(s => {
                     const actividad = resumenActividad(s)
                     return (
-                      <div className={styles.tableRow} key={s.id} style={{ gridTemplateColumns: '80px 1fr 110px' }}>
+                      <div className={`${styles.tableRow} ${styles.colsActividad}`} key={s.id}>
                         <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
                           <span
                             className={styles.dot}

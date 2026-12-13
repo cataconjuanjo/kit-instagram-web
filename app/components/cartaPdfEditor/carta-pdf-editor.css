@@ -488,3 +488,48 @@
   flex-wrap: wrap;
 }
 .cpdf-version__actions button { font-size: 11px; padding: 3px 8px; }
+
+/* ── Vista previa escalada (ver VistaPreviaEscalada en CartaPdfEditor.jsx) ── */
+.cpdf-preview-fit {
+  width: 100%;
+  min-width: 0;
+  display: flex;
+  justify-content: center;
+  /* sin stretch: el envoltorio no debe adoptar el height escalado del padre */
+  align-items: flex-start;
+}
+
+.cpdf-preview-fit__inner {
+  flex: 0 0 auto;
+  width: max-content;
+}
+
+.cpdf-preview-fit.is-scaled {
+  justify-content: flex-start;
+  overflow: hidden;
+}
+
+.cpdf-preview-fit.is-scaled .cpdf-preview-fit__inner {
+  transform-origin: top left;
+}
+
+/* ── Móvil: una columna, formulario arriba sin scroll propio, vista previa debajo ── */
+@media (max-width: 767px) {
+  .cpdf-shell {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 16px;
+    padding: 12px;
+  }
+
+  .cpdf-shell__aside {
+    position: static;
+    max-height: none;
+    overflow: visible;
+    padding: 16px;
+  }
+
+  .cpdf-shell__main {
+    min-width: 0;
+    padding: 0 0 24px;
+  }
+}
