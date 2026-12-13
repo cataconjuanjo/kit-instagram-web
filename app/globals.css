@@ -18975,6 +18975,11 @@ a.supplier-btn-primary {
     font-size: 14px;
   }
 
+  /* el enlace de 44 px no debe estirar las píldoras vecinas */
+  .admin-main .alert-work-meta {
+    align-items: center;
+  }
+
   /* Simulador de cartas: acciones de cabecera en varias filas */
   .admin-main .sim-topbar-actions {
     flex-wrap: wrap;
