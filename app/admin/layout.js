@@ -1,7 +1,7 @@
 'use client'
 
 import Link from 'next/link'
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { usePathname } from 'next/navigation'
 import { supabase } from '../supabase'
 import styles from './layout.module.css'
@@ -76,6 +76,23 @@ export default function AdminLayout({ children }) {
     setMenuPathname(pathname)
     setMenuOpen(false)
   }
+
+  // Altura real de la topbar fija → --admin-topbar-h, para que los sticky
+  // de las páginas (p. ej. pestañas de la ficha) se peguen justo debajo
+  const topbarRef = useRef(null)
+  useEffect(() => {
+    const el = topbarRef.current
+    if (!el || typeof ResizeObserver === 'undefined') return undefined
+    const root = document.documentElement
+    const update = () => root.style.setProperty('--admin-topbar-h', `${Math.round(el.getBoundingClientRect().height)}px`)
+    update()
+    const observer = new ResizeObserver(update)
+    observer.observe(el)
+    return () => {
+      observer.disconnect()
+      root.style.removeProperty('--admin-topbar-h')
+    }
+  }, [])
 
   // Con el drawer abierto en móvil, el fondo no hace scroll
   useEffect(() => {
@@ -346,7 +363,7 @@ export default function AdminLayout({ children }) {
           <p className={styles.mobileName}>Panel consultor</p>
           <GuideToggle compact />
         </div>
-        <header className={styles.topbar}>
+        <header ref={topbarRef} className={styles.topbar}>
           <nav className={styles.breadcrumbs} aria-label="Ruta actual">
             {breadcrumbs.map((item, index) => (
               item.href && index < breadcrumbs.length - 1

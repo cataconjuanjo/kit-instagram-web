@@ -19052,3 +19052,18 @@ a.supplier-btn-primary {
     grid-template-columns: 1fr;
   }
 }
+
+/* ── Escritorio (≥ 1025 px): pestañas de la ficha visibles al hacer scroll ──
+   La topbar del layout es sticky (z 35) y la cabecera de la ficha y sus
+   pestañas eran sticky a top:0 (z 20/19): al hacer scroll quedaban tapadas.
+   La cabecera pasa a fluir con la página y las pestañas se pegan justo bajo
+   la topbar; su altura real la publica layout.js en --admin-topbar-h. */
+@media (min-width: 1025px) {
+  .admin-main .ws-header {
+    position: static;
+  }
+
+  .admin-main .ws-tabs {
+    top: var(--admin-topbar-h, 59px);
+  }
+}
