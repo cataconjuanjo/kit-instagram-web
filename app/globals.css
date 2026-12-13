@@ -18634,7 +18634,13 @@ a.supplier-btn-primary {
   }
 
   .admin-main .radar-data-note {
-    font-size: 14px !important;
+    font-size: 15px !important;
+  }
+
+  .admin-main .radar-mi-dia .mi-dia-lead,
+  .admin-main .radar-mi-dia li .mi-dia-info span,
+  .admin-main .consultant-decision-grid article p {
+    font-size: 15px;
   }
 
   /* Inputs ≥ 16 px: evita el zoom automático de iOS */
@@ -18643,7 +18649,8 @@ a.supplier-btn-primary {
   .admin-main textarea {
     max-width: 100%;
     min-height: 44px;
-    font-size: 16px;
+    /* !important: algunos inputs de la ficha llevan font-size inline de 14 px */
+    font-size: 16px !important;
   }
 
   /* Áreas táctiles ≥ 44 px */
@@ -18860,12 +18867,12 @@ a.supplier-btn-primary {
 
   .admin-main .radar-alerta strong {
     white-space: normal;
-    font-size: 14px;
+    font-size: 15px;
   }
 
   .admin-main .radar-alerta span,
   .admin-main .radar-next strong {
-    font-size: 14px;
+    font-size: 15px;
   }
 
   .admin-main .radar-next small {
@@ -18902,6 +18909,12 @@ a.supplier-btn-primary {
 
   .admin-main .ws-title {
     overflow-wrap: anywhere;
+  }
+
+  .admin-main .ws-back {
+    display: inline-flex;
+    align-items: center;
+    min-height: 44px;
   }
 }
 
