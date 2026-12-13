@@ -19131,6 +19131,23 @@ a.supplier-btn-primary {
     min-width: 0;
   }
 
+  /* Las filas de gama son <summary class="mapping-row"> dentro de
+     .mapping-gama-detail, cuya regla (5 columnas fijas: 124+120+42+62+18 px)
+     pesaba más que la de arriba. Fila 1: texto; fila 2: barra, delta, etiqueta, +/- */
+  .admin-main .mapping-gama-detail summary.mapping-row {
+    grid-template-columns: minmax(0, 1fr) auto auto auto;
+    align-items: center;
+  }
+
+  .admin-main .mapping-gama-detail summary.mapping-row > div:first-child {
+    grid-column: 1 / -1;
+    min-width: 0;
+  }
+
+  .admin-main .mapping-gama-detail summary.mapping-row .mapping-bar {
+    min-width: 0;
+  }
+
   .admin-main .ws-title {
     overflow-wrap: anywhere;
   }
