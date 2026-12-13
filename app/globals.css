@@ -19073,8 +19073,8 @@ a.supplier-btn-primary {
    contenedor de scroll que nunca se desplaza, así que ningún sticky del panel
    (topbar, barra móvil, pestañas) llegaba a pegarse. clip recorta igual el
    desbordamiento horizontal pero sin crear contenedor de scroll.
-   Acotado al panel: el resto de la web no cambia. */
-html:has(.admin-shell),
-body:has(.admin-shell) {
+   Acotado al panel (.admin-panel-root en el layout): el resto de la web no cambia. */
+html:has(.admin-panel-root),
+body:has(.admin-panel-root) {
   overflow-x: clip;
 }
