@@ -19067,3 +19067,14 @@ a.supplier-btn-primary {
     top: var(--admin-topbar-h, 59px);
   }
 }
+
+/* ── Panel /admin: position:sticky funcional ──
+   La regla global html, body { overflow-x: hidden } convierte a body en
+   contenedor de scroll que nunca se desplaza, así que ningún sticky del panel
+   (topbar, barra móvil, pestañas) llegaba a pegarse. clip recorta igual el
+   desbordamiento horizontal pero sin crear contenedor de scroll.
+   Acotado al panel: el resto de la web no cambia. */
+html:has(.admin-shell),
+body:has(.admin-shell) {
+  overflow-x: clip;
+}

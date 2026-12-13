@@ -134,7 +134,7 @@ export default function AdminLayout({ children }) {
   return (
     <GuideModeProvider restaurantId="consultor">
     <PrivateSessionTimeout timeoutMinutes={30} />
-    <div className={styles.shell}>
+    <div className={`${styles.shell} admin-shell`}>
       <nav id="admin-sidebar" className={`${styles.sidebar} ${menuOpen ? styles.sidebarOpen : ''}`} aria-label="Panel de administración">
         <div className={styles.brand}>
           <div className={styles.brandIdentity}>
